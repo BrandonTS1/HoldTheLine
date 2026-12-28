@@ -1,0 +1,327 @@
+package main
+
+import (
+	"archive/zip"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+const userAgent = "HoldTheLine-Updater"
+
+func main() {
+	pid := flag.Int("pid", 0, "game process id to wait for")
+	zipURL := flag.String("zip-url", "", "release zip download url")
+	dest := flag.String("dest", "", "install folder to update")
+	launch := flag.String("launch", "HoldTheLine.exe", "game executable to relaunch")
+	statusPath := flag.String("status", "", "status file path")
+	version := flag.String("version", "", "version being installed")
+	flag.Parse()
+
+	writeStatus(*statusPath, "Downloading...")
+	if *zipURL == "" || *dest == "" {
+		writeStatus(*statusPath, "Failed: updater is missing the download path.")
+		os.Exit(1)
+	}
+
+	workDir, err := os.MkdirTemp("", "HoldTheLineUpdate-*")
+	if err != nil {
+		writeStatus(*statusPath, "Failed: could not create a temp folder.")
+		os.Exit(1)
+	}
+	defer os.RemoveAll(workDir)
+
+	zipPath := filepath.Join(workDir, "HoldTheLine-Windows.zip")
+	if err := downloadFile(*zipURL, zipPath, *statusPath); err != nil {
+		writeStatus(*statusPath, "Failed: "+err.Error())
+		os.Exit(1)
+	}
+
+	writeStatus(*statusPath, "Restart needed")
+	if *pid > 0 {
+		waitForPid(*pid)
+	}
+	time.Sleep(800 * time.Millisecond)
+
+	extractDir := filepath.Join(workDir, "extract")
+	if err := unzip(zipPath, extractDir); err != nil {
+		writeStatus(*statusPath, "Failed: could not unpack the update.")
+		relaunch(*dest, *launch)
+		os.Exit(1)
+	}
+
+	sourceRoot := findPayloadRoot(extractDir)
+	if err := copyTree(sourceRoot, *dest); err != nil {
+		writeStatus(*statusPath, "Failed: could not replace the old files.")
+		relaunch(*dest, *launch)
+		os.Exit(1)
+	}
+
+	if strings.TrimSpace(*version) != "" {
+		_ = os.WriteFile(filepath.Join(*dest, "version.txt"), []byte(strings.TrimSpace(*version)+"\n"), 0644)
+	}
+
+	writeStatus(*statusPath, "Restart needed")
+	relaunch(*dest, *launch)
+}
+
+func writeStatus(path, text string) {
+	if path == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0755)
+	_ = os.WriteFile(path, []byte(text+"\n"), 0644)
+}
+
+func downloadFile(url, dest, statusPath string) error {
+	client := &http.Client{Timeout: 0}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return fmt.Errorf("bad download URL")
+	}
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("could not reach GitHub")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("GitHub download failed (%d)", resp.StatusCode)
+	}
+
+	out, err := os.Create(dest)
+	if err != nil {
+		return fmt.Errorf("could not save the download")
+	}
+	defer out.Close()
+
+	var written int64
+	buf := make([]byte, 256*1024)
+	lastWrite := time.Now()
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, err := out.Write(buf[:n]); err != nil {
+				return fmt.Errorf("could not save the download")
+			}
+			written += int64(n)
+			if time.Since(lastWrite) > 250*time.Millisecond {
+				if resp.ContentLength > 0 {
+					pct := int(written * 100 / resp.ContentLength)
+					writeStatus(statusPath, fmt.Sprintf("Downloading... %d%%", pct))
+				} else {
+					writeStatus(statusPath, fmt.Sprintf("Downloading... %d MB", written/(1024*1024)))
+				}
+				lastWrite = time.Now()
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return fmt.Errorf("download interrupted")
+		}
+	}
+	writeStatus(statusPath, "Downloading... 100%")
+	return nil
+}
+
+func waitForPid(pid int) {
+	kernel32 := syscall.NewLazyDLL("kernel32.dll")
+	openProcess := kernel32.NewProc("OpenProcess")
+	waitForSingleObject := kernel32.NewProc("WaitForSingleObject")
+	closeHandle := kernel32.NewProc("CloseHandle")
+	const synchronize = 0x00100000
+	handle, _, _ := openProcess.Call(synchronize, 0, uintptr(pid))
+	if handle == 0 {
+		return
+	}
+	defer closeHandle.Call(handle)
+	waitForSingleObject.Call(handle, 0xFFFFFFFF)
+}
+
+func unzip(zipPath, dest string) error {
+	reader, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+
+	for _, file := range reader.File {
+		name := filepath.Clean(file.Name)
+		if name == "." || strings.HasPrefix(name, "..") {
+			continue
+		}
+		target := filepath.Join(dest, name)
+		if !strings.HasPrefix(target, filepath.Clean(dest)+string(os.PathSeparator)) && target != filepath.Clean(dest) {
+			continue
+		}
+		if file.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		if err := writeZipFile(file, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeZipFile(file *zip.File, target string) error {
+	in, err := file.Open()
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, file.Mode())
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = io.Copy(out, in)
+	return err
+}
+
+func findPayloadRoot(extractDir string) string {
+	entries, err := os.ReadDir(extractDir)
+	if err != nil {
+		return extractDir
+	}
+	if len(entries) == 1 && entries[0].IsDir() {
+		nested := filepath.Join(extractDir, entries[0].Name())
+		if fileExists(filepath.Join(nested, "HoldTheLine.exe")) || fileExists(filepath.Join(nested, "HoldTheLine")) {
+			return nested
+		}
+	}
+	return extractDir
+}
+
+func copyTree(source, dest string) error {
+	return filepath.Walk(source, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		if shouldSkip(rel) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		target := filepath.Join(dest, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		return replaceFile(path, target)
+	})
+}
+
+func shouldSkip(rel string) bool {
+	normalized := strings.ReplaceAll(rel, "\\", "/")
+	lower := strings.ToLower(normalized)
+	if lower == "saved" || strings.HasPrefix(lower, "saved/") {
+		return true
+	}
+	if lower == "holdtheline/saved" || strings.HasPrefix(lower, "holdtheline/saved/") {
+		return true
+	}
+	if lower == "engine/saved" || strings.HasPrefix(lower, "engine/saved/") {
+		return true
+	}
+	return false
+}
+
+func replaceFile(source, dest string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	tmp := dest + ".updating"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+
+	var lastErr error
+	for i := 0; i < 20; i++ {
+		if err := os.Rename(tmp, dest); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		_ = os.Remove(dest)
+		if err := os.Rename(tmp, dest); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	_ = os.Remove(tmp)
+	return lastErr
+}
+
+func relaunch(dest, launch string) {
+	exe := launch
+	if !filepath.IsAbs(exe) {
+		exe = filepath.Join(dest, launch)
+	}
+	if !fileExists(exe) {
+		return
+	}
+	cmdLine, err := syscall.UTF16PtrFromString(`"` + exe + `"`)
+	if err != nil {
+		return
+	}
+	dirPtr, err := syscall.UTF16PtrFromString(dest)
+	if err != nil {
+		return
+	}
+	var startup syscall.StartupInfo
+	startup.Cb = uint32(unsafe.Sizeof(startup))
+	var process syscall.ProcessInformation
+	_ = syscall.CreateProcess(nil, cmdLine, nil, nil, false, 0, nil, dirPtr, &startup, &process)
+	if process.Thread != 0 {
+		_ = syscall.CloseHandle(process.Thread)
+	}
+	if process.Process != 0 {
+		_ = syscall.CloseHandle(process.Process)
+	}
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}

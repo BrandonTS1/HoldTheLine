@@ -1,0 +1,36 @@
+Hold the Line - send a test build
+
+1. Send the whole packaged Windows folder, not just HoldTheLine.exe.
+2. The folder must include HoldTheLineRelay.exe and HoldTheLineUpdater.exe next to the game executable.
+3. Both players unzip the same build. No extra installs are required.
+4. Both players need internet access to 0.peerjs.com (PeerJS free signaling).
+5. After the first install, testers can press UPDATE on the home screen instead of downloading a new zip.
+
+Host
+- Multiplayer -> Host Game
+- Wait for the 6-character ROOM CODE
+- Send that code to the other player
+
+Join
+- Multiplayer -> enter the room code -> Join Game
+- The joiner does not need the host IP
+
+Same WiFi fallback
+- Host Same WiFi, then share the LAN code or host IP:7777
+
+Update
+- Press UPDATE on the home screen.
+- The game checks the latest GitHub release version file.
+- If a newer build exists, it downloads, replaces the old files, and restarts.
+- Status text shows checking, up to date, downloading, failed, or restart needed.
+- Update is separate from room-code matchmaking. Both players should update before hosting or joining.
+
+Publish a new build
+- Bump version.txt, for example 0.1.1
+- Run: powershell -File Tools\PublishRelease.ps1
+- That packages Windows, uploads HoldTheLine-Windows.zip and version.txt to the GitHub release.
+
+Notes
+- Gameplay stays peer-to-peer. PeerJS is only used to find the other player and start the connection.
+- Most home networks work with STUN. Some strict NATs, CGNAT, or campus firewalls still fail without a TURN relay. This build uses PeerJS default STUN plus PeerJS public TURN when the clients can reach them. No paid relay is included.
+- Allow Hold the Line, HoldTheLineRelay.exe, and HoldTheLineUpdater.exe through Windows Firewall if prompted.

@@ -1,0 +1,63 @@
+Hold the Line — imported combat and UI audio
+=============================================
+
+These files are free to use in a commercial game. Original downloads are kept
+in the Source folder next to this note.
+
+MusketFire.wav
+  What: Real musket volley, trimmed to the shots (spoken commands removed)
+  Author: National Park Service (NPS)
+  License: Public domain (U.S. government work; NPS Sound Gallery states the
+           files are in the public domain and may be downloaded)
+  Source page: https://www.nps.gov/subjects/sound/sounds-musket.htm
+  Original file: https://www.nps.gov/nps-audiovideo/legacy/mp3/nri/avElement/nri-MusketFireMIMA.mp3
+  WAV used for editing: Sound Bible "Musket Fire" by nps, Public Domain
+    https://soundbible.com/913-Musket-Fire.html
+  Recording: Minute Man National Historical Park, Massachusetts
+  Credit requested by NPS Sound Gallery: NPS
+
+CannonFire.wav
+  What: Real cannon fire at Fort McHenry
+  Author: National Park Service Natural Sounds and Night Skies Division
+  License: Public domain (U.S. government work; NPS Sound Gallery states the
+           files are in the public domain and may be downloaded)
+  Source page: https://www.nps.gov/subjects/sound/sounds-cannon.htm
+  Original file: https://www.nps.gov/nps-audiovideo/legacy/mp3/nri/avElement/nri-cannon.mp3
+  WAV used for editing: Sound Bible "Cannon" by nps.gov, Public Domain
+    https://soundbible.com/909-Cannon.html
+  Recording: Fort McHenry National Monument and Historic Shrine, Maryland
+  Credit requested by NPS Sound Gallery: NPS
+
+UIClick.wav
+  What: Interface click (click_001)
+  Author: Kenney (www.kenney.nl)
+  License: CC0 1.0 Universal
+    https://creativecommons.org/publicdomain/zero/1.0/
+  Source: Kenney Interface Sounds
+    https://kenney.nl/assets/interface-sounds
+    https://opengameart.org/content/interface-sounds
+  Attribution optional
+
+Pause.wav
+  What: Interface open / pause (open_001)
+  Author: Kenney (www.kenney.nl)
+  License: CC0 1.0 Universal
+    https://creativecommons.org/publicdomain/zero/1.0/
+  Source: Kenney Interface Sounds
+    https://kenney.nl/assets/interface-sounds
+    https://opengameart.org/content/interface-sounds
+  Attribution optional
+
+Cues still using generated placeholders
+  Hit, Death, Footstep, Gather, Construction, BuildingComplete, TrainComplete,
+  TownCapture, Victory, Defeat
+
+Drummer and trumpeter loops
+  Drum and Trumpet currently use in-engine procedural cadences until a
+  Gemini/Lyria clip is available. Menu music plays only if MenuMusic.wav exists.
+
+Gemini / Lyria
+  A generation pass was attempted for colonial menu music, drums, trumpets,
+  victory, and defeat. No usable Gemini audio was saved in this pass.
+  The Gemini API has no dedicated short sound-effect model; Lyria generates
+  music clips, not isolated combat foley.
