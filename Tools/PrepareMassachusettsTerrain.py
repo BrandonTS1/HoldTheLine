@@ -185,8 +185,6 @@ def bake() -> None:
     fields = field_mask(x, y)
     woods = woods_mask(x, y, road)
     towns = np.zeros_like(x, dtype=np.float32)
-    for cx, cy, radius, _target in TOWNS:
-        towns = np.maximum(towns, fade(np.clip(1.0 - np.hypot(x - cx, y - cy) / (radius * 0.72), 0.0, 1.0)))
 
     tile = 1800.0
     u = (x + HALF) / tile
@@ -207,9 +205,6 @@ def bake() -> None:
     ww = woods[..., None]
     albedo = albedo * (1 - ww) + f * ww
     normal = normal * (1 - ww) + fn * ww
-    tw = towns[..., None] * 0.55
-    albedo = albedo * (1 - tw) + m * tw
-    normal = normal * (1 - tw) + mn * tw
     rw = np.clip(road_m + shoulder + cross_m, 0.0, 1.0)[..., None]
     albedo = albedo * (1 - rw) + m * rw
     normal = normal * (1 - rw) + mn * rw

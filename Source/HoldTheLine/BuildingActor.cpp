@@ -60,6 +60,8 @@ void ABuildingActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ABuildingActor, bDestroyed);
 	DOREPLIFETIME(ABuildingActor, TrainQueue);
 	DOREPLIFETIME(ABuildingActor, TrainProgress);
+	DOREPLIFETIME(ABuildingActor, bHasRallyPoint);
+	DOREPLIFETIME(ABuildingActor, RallyPoint);
 }
 
 void ABuildingActor::OnRep_BuildingState()
@@ -85,7 +87,7 @@ void ABuildingActor::OnRep_BuildingState()
 		SetActorHiddenInGame(true);
 		SetActorEnableCollision(false);
 	}
-	else if (!bGhostPreview)
+	else if (!bGhostPreview && !bGrassCleared)
 	{
 		ClearGrassPad();
 	}
@@ -618,6 +620,23 @@ void ABuildingActor::Tick(float DeltaSeconds)
 		UHoldTheLineAudio::PlayCue(this, EHoldTheLineSound::Construction, GetActorLocation(), FMath::FRandRange(0.9f, 1.1f));
 	}
 
+	if (bComplete && BuildingType == EBuildingType::PowderMill)
+	{
+		PowderTimer += DeltaSeconds;
+		if (PowderTimer >= 5.f)
+		{
+			PowderTimer = 0.f;
+			if (AHoldTheLineGameState* GS = GetWorld()->GetGameState<AHoldTheLineGameState>())
+			{
+				GS->AddResource(Faction, EResourceType::Powder, 1);
+			}
+		}
+	}
+	else
+	{
+		PowderTimer = 0.f;
+	}
+
 	if (bComplete && BuildingType == EBuildingType::Farm)
 	{
 		const int32 Workers = CountPresentWorkers();
@@ -664,13 +683,16 @@ void ABuildingActor::AddConstructionWork(float Amount)
 
 	const float PreviousProgress = ConstructionProgress;
 	ConstructionProgress = FMath::Clamp(ConstructionProgress + Amount / FMath::Max(BuildTime, 0.1f), 0.f, 1.f);
-	Health = MaxHealth * FMath::Lerp(0.15f, 1.f, ConstructionProgress);
+	const float PreviousCap = MaxHealth * FMath::Lerp(0.15f, 1.f, PreviousProgress);
+	const float NewCap = MaxHealth * FMath::Lerp(0.15f, 1.f, ConstructionProgress);
+	Health = FMath::Min(NewCap, Health + (NewCap - PreviousCap));
 	if (ConstructionProgress >= 1.f)
 	{
 		FinishConstruction();
 		UHoldTheLineAudio::PlayCue(this, EHoldTheLineSound::BuildingComplete, GetActorLocation());
 	}
-	else if (FMath::FloorToInt(PreviousProgress * 3.f) != FMath::FloorToInt(ConstructionProgress * 3.f))
+	else if ((PreviousProgress < 0.34f && ConstructionProgress >= 0.34f)
+		|| (PreviousProgress < 0.67f && ConstructionProgress >= 0.67f))
 	{
 		ApplyVisuals();
 	}
@@ -680,9 +702,19 @@ void ABuildingActor::FinishConstruction()
 {
 	bComplete = true;
 	ConstructionProgress = 1.f;
-	Health = MaxHealth;
+	if (!bHasBeenDamaged)
+	{
+		Health = MaxHealth;
+	}
+	else
+	{
+		Health = FMath::Clamp(Health, 1.f, MaxHealth);
+	}
 	ApplyVisuals();
-	ClearGrassPad();
+	if (!bGhostPreview)
+	{
+		ClearGrassPad();
+	}
 }
 
 void ABuildingActor::ClearGrassPad()
@@ -692,13 +724,8 @@ void ABuildingActor::ClearGrassPad()
 		return;
 	}
 
-	FVector Extent = GetFootprintExtent();
-	if (BuildingType == EBuildingType::Farm)
-	{
-		Extent.X = FMath::Max(Extent.X, 370.f);
-		Extent.Y = FMath::Max(Extent.Y, 370.f);
-	}
-
+	const FVector Footprint = GetFootprintExtent();
+	FVector Extent = Footprint;
 	const float Yaw = GetActorRotation().Yaw;
 	const FRotator InverseYaw(0.f, -Yaw, 0.f);
 	auto ExpandFromMesh = [&](UStaticMeshComponent* Comp)
@@ -715,10 +742,64 @@ void ABuildingActor::ClearGrassPad()
 	ExpandFromMesh(Mesh);
 	for (UStaticMeshComponent* Detail : DetailMeshes)
 	{
+		if (BuildingType == EBuildingType::Farm && Detail)
+		{
+			const FVector Rel = Detail->GetRelativeLocation();
+			if (FMath::Abs(Rel.X) > 180.f || FMath::Abs(Rel.Y) > 180.f)
+			{
+				continue;
+			}
+		}
 		ExpandFromMesh(Detail);
 	}
 
-	HoldTheLineTerrain::ClearGrassUnderFootprint(GetWorld(), GetActorLocation(), Extent, Yaw, 148.f);
+	Extent.X = FMath::Clamp(Extent.X, Footprint.X, Footprint.X + 80.f);
+	Extent.Y = FMath::Clamp(Extent.Y, Footprint.Y, Footprint.Y + 80.f);
+	HoldTheLineTerrain::ClearGrassUnderFootprint(GetWorld(), GetActorLocation(), Extent, Yaw, 30.f);
+	bGrassCleared = true;
+	SpawnFoundationGravel();
+}
+
+void ABuildingActor::SpawnFoundationGravel()
+{
+	if (bGhostPreview || bDestroyed || bFoundationSpawned)
+	{
+		return;
+	}
+
+	const FVector Footprint = GetFootprintExtent();
+	FVector Extent = Footprint;
+	const float Yaw = GetActorRotation().Yaw;
+	const FRotator InverseYaw(0.f, -Yaw, 0.f);
+	auto ExpandFromMesh = [&](UStaticMeshComponent* Comp)
+	{
+		if (!Comp || Comp->bHiddenInGame || !Comp->GetStaticMesh())
+		{
+			return;
+		}
+		const FBoxSphereBounds Bounds = Comp->Bounds;
+		const FVector Local = InverseYaw.RotateVector(Bounds.Origin - GetActorLocation());
+		Extent.X = FMath::Max(Extent.X, FMath::Abs(Local.X) + Bounds.BoxExtent.X);
+		Extent.Y = FMath::Max(Extent.Y, FMath::Abs(Local.Y) + Bounds.BoxExtent.Y);
+	};
+	ExpandFromMesh(Mesh);
+	for (UStaticMeshComponent* Detail : DetailMeshes)
+	{
+		if (BuildingType == EBuildingType::Farm && Detail)
+		{
+			const FVector Rel = Detail->GetRelativeLocation();
+			if (FMath::Abs(Rel.X) > 180.f || FMath::Abs(Rel.Y) > 180.f)
+			{
+				continue;
+			}
+		}
+		ExpandFromMesh(Detail);
+	}
+
+	Extent.X = FMath::Clamp(Extent.X, Footprint.X, Footprint.X + 80.f);
+	Extent.Y = FMath::Clamp(Extent.Y, Footprint.Y, Footprint.Y + 80.f);
+	HoldTheLineTerrain::SpawnFoundationGravel(GetWorld(), GetActorLocation(), Extent, Yaw, 8.f, 42.f);
+	bFoundationSpawned = true;
 }
 
 bool ABuildingActor::CanSetRallyPoint() const

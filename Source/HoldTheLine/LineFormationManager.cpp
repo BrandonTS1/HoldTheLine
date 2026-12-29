@@ -18,7 +18,7 @@ namespace
 		const float BuildingClearance = HoldTheLineTerrain::BuildingMoveClearance(42.f);
 		const float TownClearance = HoldTheLineTerrain::TownMoveClearance(42.f);
 		const float Dist = FVector::Dist2D(From, To);
-		const int32 Steps = FMath::Clamp(FMath::CeilToInt(Dist / 80.f), 8, 48);
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Dist / 80.f));
 		for (int32 Step = 1; Step < Steps; ++Step)
 		{
 			const float T = float(Step) / float(Steps);
@@ -514,7 +514,7 @@ void ALineFormationManager::HandleIdleAggro(AUnitCharacter* Unit, AActor* Enemy)
 			{
 				continue;
 			}
-			if (Other->GetOrder() != EUnitOrder::Idle && !Other->IsInLineFormation())
+			if (Other->IsInLineFormation() || Other->GetOrder() != EUnitOrder::Idle)
 			{
 				continue;
 			}
@@ -657,10 +657,26 @@ void ALineFormationManager::UpdateFormation(FLineFormation& Formation, float Del
 
 	if (Formation.bPlayerDrawn)
 	{
-		const FVector Mid = (Formation.LineStart + Formation.LineEnd) * 0.5f;
+		FVector Mid = (Formation.LineStart + Formation.LineEnd) * 0.5f;
+		if (Formation.QueuedDestinations.Num() > 0 && FVector::Dist2D(Mid, Formation.Destination) <= 70.f)
+		{
+			AdvanceFormationQueue(Formation);
+		}
+		if (FVector::Dist2D(Mid, Formation.Destination) > 70.f)
+		{
+			const FVector Steer = ChooseFormationSteerPoint(GetWorld(), Mid, Formation.Destination);
+			const FVector Dir = (Steer - Mid).GetSafeNormal2D();
+			const FVector Delta = Dir * Formation.LineSpeed * DeltaSeconds;
+			Formation.LineStart += Delta;
+			Formation.LineEnd += Delta;
+			Mid = (Formation.LineStart + Formation.LineEnd) * 0.5f;
+			Formation.bHolding = false;
+		}
+		else
+		{
+			Formation.bHolding = true;
+		}
 		Formation.Anchor = Mid;
-		Formation.Destination = Mid;
-		Formation.bHolding = true;
 		if (CloseEnemy)
 		{
 			Formation.bEngaged = true;
@@ -670,18 +686,19 @@ void ALineFormationManager::UpdateFormation(FLineFormation& Formation, float Del
 		{
 			Formation.bEngaged = false;
 			Formation.AttackTarget.Reset();
+			if (AActor* Nearby = FindFormationEnemy(Formation))
+			{
+				if (FVector::Dist2D(Formation.Anchor, Nearby->GetActorLocation()) <= FightRange)
+				{
+					Formation.bEngaged = true;
+					Formation.AttackTarget = Nearby;
+				}
+			}
 		}
 		SortUnitsForLine(Formation);
 		AssignSlots(Formation);
 		IssueFormationOrders(Formation);
-		if (Formation.AttackTarget.IsValid() && DressError(Formation) <= 56.f)
-		{
-			TryVolley(Formation, DeltaSeconds);
-		}
-		else
-		{
-			Formation.VolleyWait = 0.f;
-		}
+		TryVolley(Formation, DeltaSeconds);
 		return;
 	}
 
@@ -718,6 +735,13 @@ void ALineFormationManager::UpdateFormation(FLineFormation& Formation, float Del
 				SortUnitsForLine(Formation);
 				AssignSlots(Formation);
 			}
+			else if (Formation.QueuedDestinations.Num() > 0)
+			{
+				Formation.Anchor = Formation.Destination;
+				AdvanceFormationQueue(Formation);
+				SortUnitsForLine(Formation);
+				AssignSlots(Formation);
+			}
 			else
 			{
 				Formation.Anchor = Formation.Destination;
@@ -730,14 +754,7 @@ void ALineFormationManager::UpdateFormation(FLineFormation& Formation, float Del
 		}
 
 		IssueFormationOrders(Formation);
-		if (Formation.bEngaged && DressError(Formation) <= 56.f)
-		{
-			TryVolley(Formation, DeltaSeconds);
-		}
-		else
-		{
-			Formation.VolleyWait = 0.f;
-		}
+		TryVolley(Formation, DeltaSeconds);
 		return;
 	}
 
@@ -824,9 +841,25 @@ void ALineFormationManager::UpdateFormation(FLineFormation& Formation, float Del
 			Formation.bHolding = true;
 		}
 	}
+	else if (AActor* Nearby = FindFormationEnemy(Formation))
+	{
+		if (FVector::Dist2D(Formation.Anchor, Nearby->GetActorLocation()) <= FightRange)
+		{
+			Formation.bEngaged = true;
+			Formation.bHolding = true;
+			Formation.AttackTarget = Nearby;
+			Formation.Destination = Formation.Anchor;
+		}
+		else
+		{
+			Formation.bEngaged = false;
+			Formation.AttackTarget.Reset();
+		}
+	}
 	else
 	{
 		Formation.bEngaged = false;
+		Formation.AttackTarget.Reset();
 	}
 
 	if (Formation.Facing.IsNearlyZero())
@@ -835,7 +868,12 @@ void ALineFormationManager::UpdateFormation(FLineFormation& Formation, float Del
 	}
 
 	const float Error = CohesionError(Formation);
-	const float DistToDest = FVector::Dist2D(Formation.Anchor, Formation.Destination);
+	float DistToDest = FVector::Dist2D(Formation.Anchor, Formation.Destination);
+	if (Formation.bHolding && DistToDest <= 70.f && Formation.QueuedDestinations.Num() > 0)
+	{
+		AdvanceFormationQueue(Formation);
+		DistToDest = FVector::Dist2D(Formation.Anchor, Formation.Destination);
+	}
 	if (!Formation.bHolding && DistToDest > 18.f)
 	{
 		// Keep the line marching if a couple of trailers snag on HQ or a house.
@@ -859,15 +897,7 @@ void ALineFormationManager::UpdateFormation(FLineFormation& Formation, float Del
 	AssignSlots(Formation);
 	IssueFormationOrders(Formation);
 
-	if (Formation.AttackTarget.IsValid() && DressError(Formation) <= 56.f
-		&& (Formation.bHolding || FVector::Dist2D(Formation.Anchor, Formation.AttackTarget->GetActorLocation()) <= AverageAttackRange(Formation)))
-	{
-		TryVolley(Formation, DeltaSeconds);
-	}
-	else
-	{
-		Formation.VolleyWait = 0.f;
-	}
+	TryVolley(Formation, DeltaSeconds);
 }
 
 int32 ALineFormationManager::ColumnFilesFor(int32 Count) const
@@ -989,27 +1019,13 @@ TArray<AUnitCharacter*> ALineFormationManager::LivingUnits(const FLineFormation&
 
 bool ALineFormationManager::NeedsSlotRematch(const FLineFormation& Formation, const TArray<AUnitCharacter*>& Living) const
 {
-	if (Formation.SlotOwners.Num() != Living.Num() || Formation.AssignedCount != Living.Num())
+	if (Formation.SlotOwners.Num() == 0 || Formation.AssignedCount == 0)
 	{
 		return true;
 	}
 	if (Formation.AssignedShape != Formation.Shape || Formation.bAssignedDrawn != Formation.bPlayerDrawn)
 	{
 		return true;
-	}
-
-	TSet<AUnitCharacter*> LivingSet;
-	for (AUnitCharacter* Unit : Living)
-	{
-		LivingSet.Add(Unit);
-	}
-	for (const TWeakObjectPtr<AUnitCharacter>& Entry : Formation.SlotOwners)
-	{
-		AUnitCharacter* Unit = Entry.Get();
-		if (!Unit || !LivingSet.Contains(Unit))
-		{
-			return true;
-		}
 	}
 	return false;
 }
@@ -1024,41 +1040,134 @@ void ALineFormationManager::AssignOwnedSlots(FLineFormation& Formation, const TA
 
 	if (NeedsSlotRematch(Formation, Living))
 	{
-		TArray<AUnitCharacter*> Ordered = Living;
-		if (Formation.bPlayerDrawn)
-		{
-			FVector Along = (Formation.LineEnd - Formation.LineStart).GetSafeNormal2D();
-			if (Along.IsNearlyZero())
-			{
-				Along = FVector(-Facing.Y, Facing.X, 0.f);
-			}
-			Ordered.Sort([&Along](const AUnitCharacter& A, const AUnitCharacter& B)
-			{
-				return FVector::DotProduct(A.GetActorLocation(), Along) < FVector::DotProduct(B.GetActorLocation(), Along);
-			});
-		}
-		else
-		{
-			SortLivingForLine(Ordered, Facing);
-		}
-
-		Formation.SlotOwners.Reset();
-		for (int32 Index = 0; Index < Count; ++Index)
-		{
-			Formation.SlotOwners.Add(Ordered[Index]);
-		}
+		AssignNearestSlots(Formation, Living, Slots);
 		Formation.AssignedCount = Count;
 		Formation.AssignedShape = Formation.Shape;
 		Formation.bAssignedDrawn = Formation.bPlayerDrawn;
 	}
+	else
+	{
+		FillSlotGaps(Formation, Living, Slots);
+		Formation.AssignedCount = Count;
+	}
 
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		if (AUnitCharacter* Unit = Formation.SlotOwners[Index].Get())
+		if (AUnitCharacter* Unit = Formation.SlotOwners.IsValidIndex(Index) ? Formation.SlotOwners[Index].Get() : nullptr)
 		{
 			Unit->SetFormationSlot(Slots[Index], Facing);
 		}
 	}
+}
+
+void ALineFormationManager::AssignNearestSlots(FLineFormation& Formation, const TArray<AUnitCharacter*>& Living, const TArray<FVector>& Slots)
+{
+	const int32 Count = FMath::Min(Living.Num(), Slots.Num());
+	Formation.SlotOwners.Reset();
+	Formation.SlotOwners.SetNum(Count);
+	TArray<uint8> UsedUnits;
+	TArray<uint8> UsedSlots;
+	UsedUnits.Init(0, Living.Num());
+	UsedSlots.Init(0, Count);
+
+	for (int32 Assigned = 0; Assigned < Count; ++Assigned)
+	{
+		int32 BestUnit = INDEX_NONE;
+		int32 BestSlot = INDEX_NONE;
+		float BestDist = TNumericLimits<float>::Max();
+		for (int32 UnitIndex = 0; UnitIndex < Living.Num(); ++UnitIndex)
+		{
+			if (UsedUnits[UnitIndex] || !Living[UnitIndex])
+			{
+				continue;
+			}
+			for (int32 SlotIndex = 0; SlotIndex < Count; ++SlotIndex)
+			{
+				if (UsedSlots[SlotIndex])
+				{
+					continue;
+				}
+				const float Dist = FVector::DistSquared2D(Living[UnitIndex]->GetActorLocation(), Slots[SlotIndex]);
+				if (Dist < BestDist)
+				{
+					BestDist = Dist;
+					BestUnit = UnitIndex;
+					BestSlot = SlotIndex;
+				}
+			}
+		}
+		if (BestUnit == INDEX_NONE || BestSlot == INDEX_NONE)
+		{
+			break;
+		}
+		UsedUnits[BestUnit] = 1;
+		UsedSlots[BestSlot] = 1;
+		Formation.SlotOwners[BestSlot] = Living[BestUnit];
+	}
+}
+
+void ALineFormationManager::FillSlotGaps(FLineFormation& Formation, const TArray<AUnitCharacter*>& Living, const TArray<FVector>& Slots)
+{
+	const int32 Count = FMath::Min(Living.Num(), Slots.Num());
+	TArray<TWeakObjectPtr<AUnitCharacter>> NextOwners;
+	NextOwners.SetNum(Count);
+
+	TSet<AUnitCharacter*> LivingSet;
+	for (AUnitCharacter* Unit : Living)
+	{
+		LivingSet.Add(Unit);
+	}
+
+	TSet<AUnitCharacter*> Kept;
+	const int32 KeepCount = FMath::Min(Formation.SlotOwners.Num(), Count);
+	for (int32 Index = 0; Index < KeepCount; ++Index)
+	{
+		AUnitCharacter* Unit = Formation.SlotOwners[Index].Get();
+		if (Unit && LivingSet.Contains(Unit))
+		{
+			NextOwners[Index] = Unit;
+			Kept.Add(Unit);
+		}
+	}
+
+	TArray<AUnitCharacter*> Unassigned;
+	for (AUnitCharacter* Unit : Living)
+	{
+		if (Unit && !Kept.Contains(Unit))
+		{
+			Unassigned.Add(Unit);
+		}
+	}
+
+	for (int32 SlotIndex = 0; SlotIndex < Count; ++SlotIndex)
+	{
+		if (NextOwners[SlotIndex].IsValid())
+		{
+			continue;
+		}
+		int32 BestUnit = INDEX_NONE;
+		float BestDist = TNumericLimits<float>::Max();
+		for (int32 UnitIndex = 0; UnitIndex < Unassigned.Num(); ++UnitIndex)
+		{
+			if (!Unassigned[UnitIndex])
+			{
+				continue;
+			}
+			const float Dist = FVector::DistSquared2D(Unassigned[UnitIndex]->GetActorLocation(), Slots[SlotIndex]);
+			if (Dist < BestDist)
+			{
+				BestDist = Dist;
+				BestUnit = UnitIndex;
+			}
+		}
+		if (BestUnit != INDEX_NONE)
+		{
+			NextOwners[SlotIndex] = Unassigned[BestUnit];
+			Unassigned[BestUnit] = nullptr;
+		}
+	}
+
+	Formation.SlotOwners = NextOwners;
 }
 
 void ALineFormationManager::AssignColumnSlots(FLineFormation& Formation, const TArray<AUnitCharacter*>& Living)
@@ -1191,6 +1300,7 @@ void ALineFormationManager::IssueFormationOrders(FLineFormation& Formation)
 
 void ALineFormationManager::TryVolley(FLineFormation& Formation, float DeltaSeconds)
 {
+	(void)DeltaSeconds;
 	if (const AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr)
 	{
 		if (GS->IsTreatyActive())
@@ -1199,15 +1309,7 @@ void ALineFormationManager::TryVolley(FLineFormation& Formation, float DeltaSeco
 		}
 	}
 
-	AActor* Target = ResolveTarget(Formation);
-	if (!Target)
-	{
-		return;
-	}
-
-	TArray<AUnitCharacter*> Ready;
-	int32 InPlace = 0;
-	int32 Living = 0;
+	AActor* Preferred = ResolveTarget(Formation);
 	for (const TWeakObjectPtr<AUnitCharacter>& Entry : Formation.Units)
 	{
 		AUnitCharacter* Unit = Entry.Get();
@@ -1215,43 +1317,171 @@ void ALineFormationManager::TryVolley(FLineFormation& Formation, float DeltaSeco
 		{
 			continue;
 		}
-		++Living;
-		if (FVector::Dist2D(Unit->GetActorLocation(), Unit->GetFormationSlot()) > 48.f)
-		{
-			continue;
-		}
-		++InPlace;
 		if (Unit->ReloadRemaining > 0.f || Unit->IsFiringMusket())
 		{
 			continue;
 		}
-		if (FVector::Dist2D(Unit->GetActorLocation(), Target->GetActorLocation()) > Unit->GetStats().AttackRange)
+
+		AActor* ShotTarget = ChooseShotTarget(Unit, Preferred);
+		if (!ShotTarget)
 		{
 			continue;
 		}
-		Ready.Add(Unit);
+		Unit->FaceActor(ShotTarget);
+		Unit->TryBeginMusketShot(ShotTarget);
+	}
+	Formation.VolleyWait = 0.f;
+}
+
+AActor* ALineFormationManager::ChooseShotTarget(AUnitCharacter* Unit, AActor* Preferred) const
+{
+	if (!Unit)
+	{
+		return nullptr;
 	}
 
-	if (Living < 2 || Ready.Num() == 0)
+	auto InRange = [Unit](AActor* Target) -> bool
 	{
-		if (Ready.Num() == 0)
+		if (!Target)
 		{
-			Formation.VolleyWait = 0.f;
+			return false;
 		}
-		return;
+		if (const AUnitCharacter* TargetUnit = Cast<AUnitCharacter>(Target))
+		{
+			if (TargetUnit->IsDead())
+			{
+				return false;
+			}
+		}
+		else if (const ABuildingActor* TargetBuilding = Cast<ABuildingActor>(Target))
+		{
+			if (TargetBuilding->IsDestroyed())
+			{
+				return false;
+			}
+		}
+		return FVector::Dist2D(Unit->GetActorLocation(), Target->GetActorLocation()) <= Unit->GetStats().AttackRange;
+	};
+
+	if (InRange(Preferred))
+	{
+		return Preferred;
 	}
 
-	Formation.VolleyWait += DeltaSeconds;
-	const int32 Needed = FMath::Max(2, FMath::CeilToInt(FMath::Max(InPlace, Ready.Num()) * 0.5f));
-	if (Ready.Num() >= Needed || Formation.VolleyWait >= 1.2f)
+	const AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr;
+	if (!GS)
 	{
-		for (AUnitCharacter* Unit : Ready)
-		{
-			Unit->FaceActor(Target);
-			Unit->TryBeginMusketShot(Target);
-		}
-		Formation.VolleyWait = 0.f;
+		return nullptr;
 	}
+	if (AUnitCharacter* Enemy = GS->FindNearestEnemyUnit(Unit->GetFaction(), Unit->GetActorLocation(), Unit->GetStats().AttackRange))
+	{
+		return Enemy;
+	}
+	return GS->FindNearestEnemyBuilding(Unit->GetFaction(), Unit->GetActorLocation(), Unit->GetStats().AttackRange);
+}
+
+bool ALineFormationManager::AdvanceFormationQueue(FLineFormation& Formation)
+{
+	if (Formation.QueuedDestinations.Num() == 0)
+	{
+		return false;
+	}
+
+	const FVector Next = Formation.QueuedDestinations[0];
+	const bool bAttackMove = Formation.QueuedAttackMoves.IsValidIndex(0) ? Formation.QueuedAttackMoves[0] : false;
+	Formation.QueuedDestinations.RemoveAt(0);
+	if (Formation.QueuedAttackMoves.Num() > 0)
+	{
+		Formation.QueuedAttackMoves.RemoveAt(0);
+	}
+
+	Formation.Destination = HoldTheLineTerrain::PushOutOfMovementObstacles(
+		GetWorld(),
+		Next,
+		HoldTheLineTerrain::BuildingMoveClearance(42.f),
+		HoldTheLineTerrain::TownMoveClearance(42.f));
+	Formation.bAttackMove = bAttackMove;
+	Formation.bHolding = false;
+	Formation.bAdvance = true;
+	Formation.AttackTarget.Reset();
+	if (Formation.bPlayerDrawn)
+	{
+		const FVector Mid = (Formation.LineStart + Formation.LineEnd) * 0.5f;
+		const FVector Delta = Formation.Destination - Mid;
+		Formation.LineStart += Delta;
+		Formation.LineEnd += Delta;
+	}
+	else
+	{
+		Formation.Facing = (Formation.Destination - Formation.Anchor).GetSafeNormal2D();
+		if (Formation.Facing.IsNearlyZero())
+		{
+			Formation.Facing = FVector::ForwardVector;
+		}
+		Formation.Shape = EFormationShape::Column;
+		Formation.bAdvance = false;
+	}
+	return true;
+}
+
+bool ALineFormationManager::SelectionSharesFormation(const TArray<AUnitCharacter*>& Units) const
+{
+	int32 SharedId = INDEX_NONE;
+	int32 Count = 0;
+	for (AUnitCharacter* Unit : Units)
+	{
+		if (!IsValid(Unit) || Unit->IsDead() || !ShouldUseLineFormation(Unit))
+		{
+			continue;
+		}
+		if (!Unit->IsInLineFormation())
+		{
+			return false;
+		}
+		if (SharedId == INDEX_NONE)
+		{
+			SharedId = Unit->GetFormationId();
+		}
+		else if (Unit->GetFormationId() != SharedId)
+		{
+			return false;
+		}
+		++Count;
+	}
+	return Count >= 2 && FindFormation(SharedId) != nullptr;
+}
+
+bool ALineFormationManager::QueueFormationWaypoint(const TArray<AUnitCharacter*>& Units, const FVector& Destination, bool bAttackMove)
+{
+	if (!SelectionSharesFormation(Units))
+	{
+		return false;
+	}
+
+	int32 FormationId = INDEX_NONE;
+	for (AUnitCharacter* Unit : Units)
+	{
+		if (IsValid(Unit) && Unit->IsInLineFormation())
+		{
+			FormationId = Unit->GetFormationId();
+			break;
+		}
+	}
+	FLineFormation* Formation = FindFormation(FormationId);
+	if (!Formation)
+	{
+		return false;
+	}
+
+	FVector Queued = HoldTheLineTerrain::PushOutOfMovementObstacles(
+		GetWorld(),
+		Destination,
+		HoldTheLineTerrain::BuildingMoveClearance(42.f),
+		HoldTheLineTerrain::TownMoveClearance(42.f));
+	Queued.Z = HoldTheLineTerrain::GetGroundHeight(GetWorld(), Queued.X, Queued.Y);
+	Formation->QueuedDestinations.Add(Queued);
+	Formation->QueuedAttackMoves.Add(bAttackMove);
+	return true;
 }
 
 void ALineFormationManager::ScanIdleLines()

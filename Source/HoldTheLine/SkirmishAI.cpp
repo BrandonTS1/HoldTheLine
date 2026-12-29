@@ -435,52 +435,15 @@ void ASkirmishAI::SetRallies(AHoldTheLineGameState* GS)
 
 FVector ASkirmishAI::PickContestPoint(AHoldTheLineGameState* GS) const
 {
-	const FVector Points[] = {
-		FVector(3800.f, -3600.f, 0.f),
-		FVector(0.f, 0.f, 0.f),
-		FVector(8600.f, -2200.f, 0.f),
-		FVector(-3200.f, 4200.f, 0.f)
-	};
-
-	FVector BestPoint = Points[0];
-	int32 BestScore = TNumericLimits<int32>::Lowest();
-	const int32 TownCount = GS->GetTownCount();
-	if (TownCount > 0)
+	if (ABuildingActor* EnemyHQ = GS ? GS->FindHeadquarters(Faction == EFaction::British ? EFaction::Continental : EFaction::British) : nullptr)
 	{
-		for (int32 Index = 0; Index < TownCount; ++Index)
-		{
-			const FVector TownCenter = GS->GetTownCenter(Index);
-			const EFaction TownOwner = GS->GetTownOwner(Index);
-			const int32 EnemyNear = CountEnemyMilitaryNear(GS, TownCenter, 2200.f);
-			int32 Score = EnemyNear * 5;
-			if (TownOwner != Faction)
-			{
-				Score += 12;
-			}
-			if (TownOwner == EFaction::Continental)
-			{
-				Score += 8;
-			}
-			if (Score > BestScore)
-			{
-				BestScore = Score;
-				BestPoint = TownCenter;
-			}
-		}
-		return HoldTheLineTerrain::SnapToGround(GetWorld(), BestPoint, 0.f);
+		return EnemyHQ->GetActorLocation();
 	}
-
-	for (int32 i = 0; i < UE_ARRAY_COUNT(Points); ++i)
+	if (AUnitCharacter* Enemy = GS ? GS->FindNearestEnemyUnit(Faction, MusterPoint, 20000.f) : nullptr)
 	{
-		const int32 EnemyNear = CountEnemyMilitaryNear(GS, Points[i], 2200.f);
-		const int32 Score = EnemyNear * 4 - i;
-		if (Score > BestScore)
-		{
-			BestScore = Score;
-			BestPoint = Points[i];
-		}
+		return Enemy->GetActorLocation();
 	}
-	return HoldTheLineTerrain::SnapToGround(GetWorld(), BestPoint, 0.f);
+	return MusterPoint;
 }
 
 void ASkirmishAI::AssignBurial(AHoldTheLineGameState* GS)
@@ -648,38 +611,23 @@ void ASkirmishAI::TryAttack(AHoldTheLineGameState* GS)
 
 	if (bAttacking)
 	{
-		const FVector PushGoal = (FVector::Dist2D(Military[0]->GetActorLocation(), FVector::ZeroVector) > 2200.f)
-			? ContestPoint
-			: EnemyHQ->GetActorLocation();
 		AActor* AttackTarget = EnemyHQ;
-		if (AUnitCharacter* NearbyEnemy = GS->FindNearestEnemyUnit(Faction, Military[0]->GetActorLocation(), 1800.f))
+		FVector PushGoal = EnemyHQ->GetActorLocation();
+		if (AUnitCharacter* NearbyEnemy = GS->FindNearestEnemyUnit(Faction, Military[0]->GetActorLocation(), 2400.f))
 		{
 			AttackTarget = NearbyEnemy;
+			PushGoal = NearbyEnemy->GetActorLocation();
 		}
 		OrderForce(GS, Military, PushGoal, AttackTarget, true);
 		return;
 	}
 
-	TArray<AUnitCharacter*> ContestForce;
-	TArray<AUnitCharacter*> Reserve;
-	const int32 ContestCount = FMath::Clamp(MilitaryCount / 2, 3, 8);
-	for (int32 i = 0; i < Military.Num(); ++i)
+	AActor* ArmyTarget = EnemyHQ;
+	FVector ArmyGoal = EnemyHQ->GetActorLocation();
+	if (AUnitCharacter* EnemyArmy = GS->FindNearestEnemyUnit(Faction, Military[0]->GetActorLocation(), 8000.f))
 	{
-		if (i < ContestCount)
-		{
-			ContestForce.Add(Military[i]);
-		}
-		else
-		{
-			Reserve.Add(Military[i]);
-		}
+		ArmyTarget = EnemyArmy;
+		ArmyGoal = EnemyArmy->GetActorLocation();
 	}
-
-	AActor* ContestTarget = nullptr;
-	if (AUnitCharacter* EnemyAtTown = GS->FindNearestEnemyUnit(Faction, ContestPoint, 2000.f))
-	{
-		ContestTarget = EnemyAtTown;
-	}
-	OrderForce(GS, ContestForce, ContestPoint, ContestTarget, true);
-	OrderForce(GS, Reserve, MusterPoint, nullptr, true);
+	OrderForce(GS, Military, ArmyGoal, ArmyTarget, true);
 }

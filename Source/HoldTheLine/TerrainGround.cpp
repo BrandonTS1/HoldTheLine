@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -65,13 +66,6 @@ namespace
 			|| FVector2D::Distance(FVector2D(X, Y), FVector2D(5000.f, 5000.f)) < Radius)
 		{
 			return true;
-		}
-		for (const FTownPad& Town : TownPads)
-		{
-			if (FVector2D::Distance(FVector2D(X, Y), FVector2D(Town.X, Town.Y)) < FMath::Max(Radius * 0.7f, Town.Radius))
-			{
-				return true;
-			}
 		}
 		return false;
 	}
@@ -402,16 +396,6 @@ void HoldTheLineTerrain::SpawnColonyDressing(UWorld* World)
 		}
 	}
 
-	for (const FTownPad& Town : TownPads)
-	{
-		for (int32 i = 0; i < 10; ++i)
-		{
-			const float Angle = float(i) * 0.63f + float(Seed % 7) * 0.09f;
-			const float Radius = Town.Radius + 280.f + float((Seed * 11) % 420);
-			SpawnTree(FVector2D(Town.X, Town.Y) + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius, Seed++);
-		}
-	}
-
 	for (int32 i = 0; i < 160; ++i)
 	{
 		const float X = -14800.f + float((i * 977) % 29600);
@@ -596,7 +580,7 @@ void HoldTheLineTerrain::SpawnColonyDressing(UWorld* World)
 				{
 					return false;
 				}
-				return RoadDistance(X, Y) >= 260.f && CrossDistance(X, Y) >= 180.f && !NearPad(X, Y, 380.f);
+				return RoadDistance(X, Y) >= 260.f && CrossDistance(X, Y) >= 180.f && !NearPad(X, Y, 290.f);
 			};
 
 			auto QueueClump = [&](float X, float Y, int32 MeshIndex, int32 LocalSeed)
@@ -707,76 +691,18 @@ void HoldTheLineTerrain::SpawnColonyDressing(UWorld* World)
 	UE_LOG(LogHoldTheLine, Log, TEXT("Colony dressing foliage grass=%d instances=%d clumps=%d clumpInstances=%d bushes=%d rocks=%d flowers=%s bodies=%d"),
 		GrassMeshes.Num(), GrassInstances, ClumpMeshCount, ClumpInstances, BushMeshes.Num(), RockMeshes.Num(), FlowerMesh ? TEXT("yes") : TEXT("no"), BodyCount);
 
-	SpawnColonialTowns(World);
 	ClearGrassUnderExistingBuildings(World);
 }
 
 void HoldTheLineTerrain::SpawnColonialTowns(UWorld* World)
 {
-	if (!World)
-	{
-		return;
-	}
-
-	TArray<AActor*> Existing;
-	UGameplayStatics::GetAllActorsWithTag(World, TEXT("TownHouse"), Existing);
-	if (Existing.Num() > 0)
-	{
-		return;
-	}
-
-	UStaticMesh* VillageMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/HoldTheLine/Towns/Village/SM_Village.SM_Village"));
-	if (!VillageMesh)
-	{
-		UE_LOG(LogHoldTheLine, Warning, TEXT("Colonial towns missing SM_Village"));
-		return;
-	}
-
-	const FBoxSphereBounds Bounds = VillageMesh->GetBounds();
-	const float MeshWidth = FMath::Max(1.f, FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 2.f);
-	int32 VillageCount = 0;
-	for (int32 TownIndex = 0; TownIndex < UE_ARRAY_COUNT(TownPads); ++TownIndex)
-	{
-		const FTownPad& Town = TownPads[TownIndex];
-		const FVector Location = SnapToGround(World, FVector(Town.X, Town.Y, 0.f), 0.f);
-		const float TargetWidth = Town.Radius * 1.92f;
-		const float Scale = TargetWidth / MeshWidth;
-		const float Bottom = (Bounds.Origin.Z - Bounds.BoxExtent.Z) * Scale;
-		AStaticMeshActor* Village = World->SpawnActor<AStaticMeshActor>(
-			FVector(Location.X - Bounds.Origin.X * Scale, Location.Y - Bounds.Origin.Y * Scale, Location.Z - Bottom),
-			FRotator(0.f, float((TownIndex * 41) % 360), 0.f));
-		if (!Village)
-		{
-			continue;
-		}
-		Village->Tags.Add(TEXT("ColonyDecor"));
-		Village->Tags.Add(TEXT("TownHouse"));
-		Village->SetMobility(EComponentMobility::Static);
-		Village->SetActorEnableCollision(true);
-		if (UStaticMeshComponent* Mesh = Village->GetStaticMeshComponent())
-		{
-			Mesh->SetStaticMesh(VillageMesh);
-			Mesh->SetWorldScale3D(FVector(Scale));
-			Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-			Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-			Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-			Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
-		}
-		++VillageCount;
-	}
-
-	UE_LOG(LogHoldTheLine, Log, TEXT("Colonial towns villages=%d meshWidth=%.1f"), VillageCount, MeshWidth);
+	(void)World;
 }
 
 void HoldTheLineTerrain::GetTownSites(TArray<FVector>& Centers, TArray<float>& Radii)
 {
 	Centers.Reset();
 	Radii.Reset();
-	for (const FTownPad& Town : TownPads)
-	{
-		Centers.Add(FVector(Town.X, Town.Y, Town.Height));
-		Radii.Add(Town.Radius);
-	}
 }
 
 namespace
@@ -1169,56 +1095,10 @@ namespace
 
 void HoldTheLineTerrain::GetTownObstacles(const UWorld* World, TArray<FVector>& Centers, TArray<FVector>& Extents, TArray<float>& Yaws)
 {
+	(void)World;
 	Centers.Reset();
 	Extents.Reset();
 	Yaws.Reset();
-	if (!World)
-	{
-		return;
-	}
-
-	static TWeakObjectPtr<const UWorld> CachedWorld;
-	static TArray<FVector> CachedCenters;
-	static TArray<FVector> CachedExtents;
-	static TArray<float> CachedYaws;
-	if (CachedWorld.Get() == World && CachedCenters.Num() > 0)
-	{
-		Centers = CachedCenters;
-		Extents = CachedExtents;
-		Yaws = CachedYaws;
-	}
-	else
-	{
-		TArray<AActor*> Villages;
-		UGameplayStatics::GetAllActorsWithTag(World, TEXT("TownHouse"), Villages);
-		for (AActor* Village : Villages)
-		{
-			if (!IsValid(Village))
-			{
-				continue;
-			}
-
-			UStaticMeshComponent* MeshComp = Village->FindComponentByClass<UStaticMeshComponent>();
-			const int32 Before = Centers.Num();
-			if (!ExtractVillageHouseBoxes(MeshComp, Centers, Extents, Yaws))
-			{
-				AddFallbackVillageHouses(MeshComp, Centers, Extents, Yaws);
-			}
-			if (Centers.Num() == Before)
-			{
-				FVector Origin = FVector::ZeroVector;
-				FVector BoxExtent = FVector::ZeroVector;
-				Village->GetActorBounds(false, Origin, BoxExtent);
-				UE_LOG(LogHoldTheLine, Warning, TEXT("Town house obstacles missing for village at %s"), *Origin.ToCompactString());
-			}
-		}
-
-		CachedWorld = World;
-		CachedCenters = Centers;
-		CachedExtents = Extents;
-		CachedYaws = Yaws;
-		UE_LOG(LogHoldTheLine, Log, TEXT("Town house obstacles houses=%d villages=%d oriented=1"), Centers.Num(), Villages.Num());
-	}
 }
 
 void HoldTheLineTerrain::CollectMovementObstacles(const UWorld* World, TArray<FVector>& Centers, TArray<FVector>& Extents)
@@ -1306,7 +1186,7 @@ bool HoldTheLineTerrain::OverlapsMovementObstacle(const UWorld* World, const FVe
 			{
 				continue;
 			}
-			if (OverlapsAabb2D(Location, Building->GetActorLocation(), Building->GetFootprintExtent(), BuildingClearance))
+			if (OverlapsOrientedBox2D(Location, Building->GetActorLocation(), Building->GetFootprintExtent(), Building->GetActorRotation().Yaw, BuildingClearance))
 			{
 				return true;
 			}
@@ -1333,6 +1213,7 @@ FVector HoldTheLineTerrain::PushOutOfMovementObstacles(const UWorld* World, cons
 	FVector Out = Location;
 	TArray<FVector> BuildingCenters;
 	TArray<FVector> BuildingExtents;
+	TArray<float> BuildingYaws;
 	if (World)
 	{
 		if (const AHoldTheLineGameState* GS = World->GetGameState<AHoldTheLineGameState>())
@@ -1345,6 +1226,7 @@ FVector HoldTheLineTerrain::PushOutOfMovementObstacles(const UWorld* World, cons
 				}
 				BuildingCenters.Add(Building->GetActorLocation());
 				BuildingExtents.Add(Building->GetFootprintExtent());
+				BuildingYaws.Add(Building->GetActorRotation().Yaw);
 			}
 		}
 	}
@@ -1359,9 +1241,10 @@ FVector HoldTheLineTerrain::PushOutOfMovementObstacles(const UWorld* World, cons
 		bool bMoved = false;
 		for (int32 Index = 0; Index < BuildingCenters.Num(); ++Index)
 		{
-			if (OverlapsAabb2D(Out, BuildingCenters[Index], BuildingExtents[Index], BuildingClearance))
+			const float Yaw = BuildingYaws.IsValidIndex(Index) ? BuildingYaws[Index] : 0.f;
+			if (OverlapsOrientedBox2D(Out, BuildingCenters[Index], BuildingExtents[Index], Yaw, BuildingClearance))
 			{
-				Out = PushOutOfAabb2D(Out, BuildingCenters[Index], BuildingExtents[Index], BuildingClearance);
+				Out = PushOutOfOrientedBox2D(Out, BuildingCenters[Index], BuildingExtents[Index], Yaw, BuildingClearance);
 				bMoved = true;
 			}
 		}
@@ -1463,23 +1346,35 @@ void HoldTheLineTerrain::ClearGrassUnderFootprint(UWorld* World, const FVector& 
 		return;
 	}
 
-	TArray<AActor*> GrassActors;
-	UGameplayStatics::GetAllActorsWithTag(World, TEXT("ColonyGrass"), GrassActors);
-	if (GrassActors.Num() == 0)
+	static TWeakObjectPtr<UWorld> CachedGrassWorld;
+	static TArray<TWeakObjectPtr<AActor>> CachedGrassActors;
+	if (CachedGrassWorld.Get() != World || CachedGrassActors.Num() == 0)
+	{
+		CachedGrassWorld = World;
+		CachedGrassActors.Reset();
+		TArray<AActor*> GrassActors;
+		UGameplayStatics::GetAllActorsWithTag(World, TEXT("ColonyGrass"), GrassActors);
+		for (AActor* GrassActor : GrassActors)
+		{
+			CachedGrassActors.Add(GrassActor);
+		}
+	}
+	if (CachedGrassActors.Num() == 0)
 	{
 		return;
 	}
 
-	const float ClearX = FMath::Max(40.f, Extent.X) + Pad;
-	const float ClearY = FMath::Max(40.f, Extent.Y) + Pad;
+	const float ClearX = FMath::Clamp(FMath::Max(40.f, Extent.X) + Pad, 40.f, 520.f);
+	const float ClearY = FMath::Clamp(FMath::Max(40.f, Extent.Y) + Pad, 40.f, 520.f);
 	const float QueryRadius = FMath::Sqrt(ClearX * ClearX + ClearY * ClearY) + 90.f;
 	FVector QueryCenter = Location;
 	QueryCenter.Z = GetGroundHeight(World, Location.X, Location.Y);
 	const FRotator InverseYaw(0.f, -YawDegrees, 0.f);
 
-	int32 Removed = 0;
-	for (AActor* GrassActor : GrassActors)
+	int32 Hidden = 0;
+	for (const TWeakObjectPtr<AActor>& GrassActorPtr : CachedGrassActors)
 	{
+		AActor* GrassActor = GrassActorPtr.Get();
 		if (!IsValid(GrassActor))
 		{
 			continue;
@@ -1500,8 +1395,7 @@ void HoldTheLineTerrain::ClearGrassUnderFootprint(UWorld* World, const FVector& 
 				continue;
 			}
 
-			TArray<int32> ToRemove;
-			ToRemove.Reserve(Candidates.Num());
+			bool bChanged = false;
 			for (const int32 InstanceIndex : Candidates)
 			{
 				FTransform InstanceTransform;
@@ -1509,26 +1403,31 @@ void HoldTheLineTerrain::ClearGrassUnderFootprint(UWorld* World, const FVector& 
 				{
 					continue;
 				}
+				if (InstanceTransform.GetScale3D().IsNearlyZero())
+				{
+					continue;
+				}
 
 				const FVector Local = InverseYaw.RotateVector(InstanceTransform.GetLocation() - QueryCenter);
 				if (FMath::Abs(Local.X) <= ClearX && FMath::Abs(Local.Y) <= ClearY)
 				{
-					ToRemove.Add(InstanceIndex);
+					InstanceTransform.SetScale3D(FVector::ZeroVector);
+					Comp->UpdateInstanceTransform(InstanceIndex, InstanceTransform, true, false, true);
+					bChanged = true;
+					++Hidden;
 				}
 			}
 
-			if (ToRemove.Num() > 0)
+			if (bChanged)
 			{
-				Comp->RemoveInstances(ToRemove);
-				Comp->BuildTreeIfOutdated(false, true);
-				Removed += ToRemove.Num();
+				Comp->MarkRenderStateDirty();
 			}
 		}
 	}
 
-	if (Removed > 0)
+	if (Hidden > 0)
 	{
-		UE_LOG(LogHoldTheLine, Verbose, TEXT("Cleared %d grass instances under building at %.0f, %.0f"), Removed, Location.X, Location.Y);
+		UE_LOG(LogHoldTheLine, Verbose, TEXT("Hid %d grass instances under building at %.0f, %.0f"), Hidden, Location.X, Location.Y);
 	}
 }
 
@@ -1550,5 +1449,141 @@ void HoldTheLineTerrain::ClearGrassUnderExistingBuildings(UWorld* World)
 		}
 
 		Building->ClearGrassPad();
+	}
+}
+
+void HoldTheLineTerrain::SpawnFoundationGravel(UWorld* World, const FVector& Location, const FVector& Extent, float YawDegrees, float InnerPad, float OuterPad)
+{
+	if (!World)
+	{
+		return;
+	}
+
+	const FString Tag = FString::Printf(TEXT("Foundation_%.0f_%.0f"), Location.X, Location.Y);
+	TArray<AActor*> Existing;
+	UGameplayStatics::GetAllActorsWithTag(World, FName(*Tag), Existing);
+	if (Existing.Num() > 0)
+	{
+		return;
+	}
+
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* Rock = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Light_Foliage/Meshes/SM_Rock_03.SM_Rock_03"));
+	UMaterialInterface* StoneMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HoldTheLine/Terrain/M_StoneWall.M_StoneWall"));
+	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (!Cube && !Sphere)
+	{
+		return;
+	}
+
+	AActor* RootActor = World->SpawnActor<AActor>(AActor::StaticClass(), Location, FRotator(0.f, YawDegrees, 0.f));
+	if (!RootActor)
+	{
+		return;
+	}
+	RootActor->Tags.Add(TEXT("ColonyDecor"));
+	RootActor->Tags.Add(FName(*Tag));
+	RootActor->SetActorEnableCollision(false);
+	USceneComponent* Root = NewObject<USceneComponent>(RootActor, TEXT("FoundationRoot"));
+	RootActor->SetRootComponent(Root);
+	Root->RegisterComponent();
+	RootActor->SetActorLocation(Location);
+	RootActor->SetActorRotation(FRotator(0.f, YawDegrees, 0.f));
+
+	auto MakeStoneComp = [&](const TCHAR* Name, UStaticMesh* MeshAsset) -> UInstancedStaticMeshComponent*
+	{
+		if (!MeshAsset)
+		{
+			return nullptr;
+		}
+		UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(RootActor, Name);
+		Comp->SetStaticMesh(MeshAsset);
+		Comp->SetMobility(EComponentMobility::Movable);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(true);
+		Comp->SetupAttachment(Root);
+		Comp->RegisterComponent();
+		if (StoneMat)
+		{
+			Comp->SetMaterial(0, StoneMat);
+		}
+		else if (BaseMaterial)
+		{
+			if (UMaterialInstanceDynamic* Dyn = Comp->CreateDynamicMaterialInstance(0, BaseMaterial))
+			{
+				Dyn->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.38f, 0.35f, 0.30f));
+			}
+		}
+		return Comp;
+	};
+
+	UInstancedStaticMeshComponent* CubeComp = MakeStoneComp(TEXT("FoundationCubes"), Cube);
+	UInstancedStaticMeshComponent* SphereComp = MakeStoneComp(TEXT("FoundationSpheres"), Sphere);
+	UInstancedStaticMeshComponent* RockComp = MakeStoneComp(TEXT("FoundationRocks"), Rock);
+
+	const float InnerX = FMath::Clamp(FMath::Max(40.f, Extent.X) + InnerPad, 40.f, 480.f);
+	const float InnerY = FMath::Clamp(FMath::Max(40.f, Extent.Y) + InnerPad, 40.f, 480.f);
+	const float OuterX = InnerX + OuterPad;
+	const float OuterY = InnerY + OuterPad;
+	const int32 Count = FMath::Clamp(FMath::RoundToInt((OuterX + OuterY) / 18.f), 18, 36);
+	const FRotator YawRot(0.f, YawDegrees, 0.f);
+
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		uint32 Seed = uint32(FMath::Abs(Location.X) * 13.f + FMath::Abs(Location.Y) * 7.f + Index * 97);
+		Seed ^= Seed >> 16;
+		Seed *= 0x7feb352du;
+		Seed ^= Seed >> 15;
+		const float SidePick = float(Seed & 0x00ffffffu) / 16777215.f;
+		auto Hash01 = [](uint32 Value) -> float
+		{
+			Value ^= Value >> 16;
+			Value *= 0x7feb352du;
+			Value ^= Value >> 15;
+			return float(Value & 0x00ffffffu) / 16777215.f;
+		};
+		float LocalX = 0.f;
+		float LocalY = 0.f;
+		if (SidePick < 0.25f)
+		{
+			LocalX = FMath::Lerp(InnerX, OuterX, Hash01(Seed + 1));
+			LocalY = FMath::Lerp(-OuterY, OuterY, Hash01(Seed + 2));
+		}
+		else if (SidePick < 0.5f)
+		{
+			LocalX = -FMath::Lerp(InnerX, OuterX, Hash01(Seed + 1));
+			LocalY = FMath::Lerp(-OuterY, OuterY, Hash01(Seed + 2));
+		}
+		else if (SidePick < 0.75f)
+		{
+			LocalX = FMath::Lerp(-OuterX, OuterX, Hash01(Seed + 1));
+			LocalY = FMath::Lerp(InnerY, OuterY, Hash01(Seed + 2));
+		}
+		else
+		{
+			LocalX = FMath::Lerp(-OuterX, OuterX, Hash01(Seed + 1));
+			LocalY = -FMath::Lerp(InnerY, OuterY, Hash01(Seed + 2));
+		}
+
+		const FVector WorldOffset = YawRot.RotateVector(FVector(LocalX, LocalY, 0.f));
+		const float GroundZ = GetGroundHeight(World, Location.X + WorldOffset.X, Location.Y + WorldOffset.Y);
+		UStaticMesh* MeshAsset = (Rock && (Index % 3) == 0) ? Rock : ((Index % 2) == 0 && Sphere ? Sphere : Cube);
+		UInstancedStaticMeshComponent* Comp = MeshAsset == Rock ? RockComp : (MeshAsset == Sphere ? SphereComp : CubeComp);
+		if (!Comp)
+		{
+			continue;
+		}
+
+		const float ScaleXY = 0.10f + Hash01(Seed + 3) * 0.10f;
+		const float ScaleZ = 0.04f + Hash01(Seed + 4) * 0.04f;
+		const FVector Scale = (MeshAsset == Rock)
+			? FVector(0.08f + Hash01(Seed + 5) * 0.06f)
+			: FVector(ScaleXY, ScaleXY * (0.8f + Hash01(Seed + 6) * 0.4f), ScaleZ);
+		const FTransform StoneXform(
+			FRotator(0.f, float(Seed % 360), 0.f),
+			FVector(Location.X + WorldOffset.X, Location.Y + WorldOffset.Y, GroundZ + 4.f),
+			Scale);
+		Comp->AddInstance(StoneXform, true);
 	}
 }

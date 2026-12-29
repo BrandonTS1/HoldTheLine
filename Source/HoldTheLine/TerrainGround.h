@@ -21,6 +21,7 @@ namespace HoldTheLineTerrain
 	AActor* SpawnMassachusettsTerrain(UWorld* World);
 	void SpawnColonyDressing(UWorld* World);
 	void ClearGrassUnderFootprint(UWorld* World, const FVector& Location, const FVector& Extent, float YawDegrees, float Pad = 80.f);
+	void SpawnFoundationGravel(UWorld* World, const FVector& Location, const FVector& Extent, float YawDegrees, float InnerPad, float OuterPad);
 	void ClearGrassUnderExistingBuildings(UWorld* World);
 	void SpawnColonialTowns(UWorld* World);
 	void GetTownSites(TArray<FVector>& Centers, TArray<float>& Radii);

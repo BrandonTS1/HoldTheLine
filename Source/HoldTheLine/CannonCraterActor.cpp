@@ -3,10 +3,13 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Net/UnrealNetwork.h"
 
 ACannonCraterActor::ACannonCraterActor()
 {
 	PrimaryActorTick.bCanEverTick = false;
+	bReplicates = true;
+	bAlwaysRelevant = true;
 
 	PitMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PitMesh"));
 	SetRootComponent(PitMesh);
@@ -26,8 +29,20 @@ ACannonCraterActor::ACannonCraterActor()
 	}
 }
 
+void ACannonCraterActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ACannonCraterActor, CraterRadius);
+}
+
+void ACannonCraterActor::OnRep_Radius()
+{
+	InitCrater(CraterRadius);
+}
+
 void ACannonCraterActor::InitCrater(float Radius)
 {
+	CraterRadius = Radius;
 	const float SafeRadius = FMath::Max(40.f, Radius);
 	PitMesh->SetWorldScale3D(FVector(SafeRadius / 50.f, SafeRadius / 50.f, 0.08f));
 	RimMesh->SetRelativeLocation(FVector(0.f, 0.f, 8.f));

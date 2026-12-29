@@ -26,7 +26,7 @@ Update
 - Update is separate from room-code matchmaking. Both players should update before hosting or joining.
 
 Publish a new build
-- Bump version.txt, for example 0.1.1
+- Bump version.txt, for example 0.1.2
 - Run: powershell -File Tools\PublishRelease.ps1
 - That packages Windows, uploads HoldTheLine-Windows.zip and version.txt to the GitHub release.
 

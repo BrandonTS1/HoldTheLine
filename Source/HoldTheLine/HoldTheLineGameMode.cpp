@@ -458,8 +458,4 @@ void AHoldTheLineGameMode::SpawnSkirmish()
 		}
 	}
 
-	if (AHoldTheLineGameState* GS = GetWorld()->GetGameState<AHoldTheLineGameState>())
-	{
-		GS->InitializeTowns();
-	}
 }

@@ -40,6 +40,8 @@ struct FLineFormation
 	int32 AssignedCount = 0;
 	float VolleyWait = 0.f;
 	float LineSpeed = 300.f;
+	TArray<FVector> QueuedDestinations;
+	TArray<bool> QueuedAttackMoves;
 };
 
 UCLASS()
@@ -67,6 +69,8 @@ public:
 	int32 DrawnFilesFor(float Length, int32 Count) const;
 	float DrawnSpacing() const { return 124.f; }
 	void FitDrawnLine(FVector& LineStart, FVector& LineEnd, int32 Count) const;
+	bool QueueFormationWaypoint(const TArray<AUnitCharacter*>& Units, const FVector& Destination, bool bAttackMove);
+	bool SelectionSharesFormation(const TArray<AUnitCharacter*>& Units) const;
 
 protected:
 	TArray<FLineFormation> Formations;
@@ -85,6 +89,10 @@ protected:
 	void AssignDrawnSlots(FLineFormation& Formation, const TArray<AUnitCharacter*>& Living);
 	void AssignOwnedSlots(FLineFormation& Formation, const TArray<AUnitCharacter*>& Living, const TArray<FVector>& Slots, const FVector& Facing);
 	bool NeedsSlotRematch(const FLineFormation& Formation, const TArray<AUnitCharacter*>& Living) const;
+	void AssignNearestSlots(FLineFormation& Formation, const TArray<AUnitCharacter*>& Living, const TArray<FVector>& Slots);
+	void FillSlotGaps(FLineFormation& Formation, const TArray<AUnitCharacter*>& Living, const TArray<FVector>& Slots);
+	AActor* ChooseShotTarget(AUnitCharacter* Unit, AActor* Preferred) const;
+	bool AdvanceFormationQueue(FLineFormation& Formation);
 	int32 ColumnFilesFor(int32 Count) const;
 	float DressError(const FLineFormation& Formation) const;
 	float CohesionError(const FLineFormation& Formation) const;

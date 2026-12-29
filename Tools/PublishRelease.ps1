@@ -13,7 +13,7 @@ if (-not $Version) {
 	$Version = (Get-Content (Join-Path $Root "version.txt") -Raw).Trim()
 }
 if (-not $Version) {
-	throw "version.txt is empty. Set a version such as 0.1.1."
+	throw "version.txt is empty. Set a version such as 0.1.2."
 }
 
 $Tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }

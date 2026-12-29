@@ -1,4 +1,4 @@
-#include "HoldTheLinePlayerController.h"
+﻿#include "HoldTheLinePlayerController.h"
 #include "HoldTheLine.h"
 #include "RTSCameraPawn.h"
 #include "UnitCharacter.h"
@@ -409,11 +409,11 @@ void AHoldTheLinePlayerController::OnSelectCompleted()
 
 int32 AHoldTheLinePlayerController::CountSelectedLineTroops() const
 {
-	ALineFormationManager* Formations = ALineFormationManager::Get(GetWorld());
+	const AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr;
 	int32 Count = 0;
 	for (AUnitCharacter* Unit : SelectedUnits)
 	{
-		if (Formations && Formations->ShouldUseLineFormation(Unit))
+		if (IsValid(Unit) && !Unit->IsDead() && Unit->CanFormLine() && (!GS || GS->UsesLineDoctrine(Unit->GetFaction())))
 		{
 			++Count;
 		}
@@ -424,11 +424,6 @@ int32 AHoldTheLinePlayerController::CountSelectedLineTroops() const
 bool AHoldTheLinePlayerController::CanDrawBattleLine(const FHitResult& Hit) const
 {
 	if (CountSelectedLineTroops() < 2)
-	{
-		return false;
-	}
-	ALineFormationManager* Formations = ALineFormationManager::Get(GetWorld());
-	if (!Formations)
 	{
 		return false;
 	}
@@ -479,7 +474,31 @@ void AHoldTheLinePlayerController::UpdateBattleLinePreview()
 		}
 		else
 		{
-			Files = FMath::Clamp(TroopCount, 1, FMath::Max(1, TroopCount));
+			int32 BattleFiles = TroopCount;
+			if (TroopCount > 25)
+			{
+				BattleFiles = FMath::DivideAndRoundUp(TroopCount, 3);
+			}
+			else if (TroopCount > 12)
+			{
+				BattleFiles = FMath::DivideAndRoundUp(TroopCount, 2);
+			}
+			const float Needed = FMath::Max(0, BattleFiles - 1) * 124.f;
+			FVector Along = (PreviewEnd - PreviewStart).GetSafeNormal2D();
+			if (Along.IsNearlyZero())
+			{
+				Along = FVector::RightVector;
+			}
+			const float LengthNow = FVector::Dist2D(PreviewStart, PreviewEnd);
+			if (LengthNow < Needed)
+			{
+				const FVector Mid = (PreviewStart + PreviewEnd) * 0.5f;
+				PreviewStart = Mid - Along * (Needed * 0.5f);
+				PreviewEnd = Mid + Along * (Needed * 0.5f);
+			}
+			const float Length = FVector::Dist2D(PreviewStart, PreviewEnd);
+			Files = Length < 124.f * 0.65f ? 1 : FMath::FloorToInt(Length / 124.f) + 1;
+			Files = FMath::Clamp(Files, 1, FMath::Max(1, TroopCount));
 		}
 		Ranks = FMath::DivideAndRoundUp(FMath::Max(1, TroopCount), FMath::Max(1, Files));
 		StatusMessage = FString::Printf(TEXT("Battle line: %d across, %d rank%s. Release to place."), Files, Ranks, Ranks == 1 ? TEXT("") : TEXT("s"));
@@ -797,28 +816,52 @@ void AHoldTheLinePlayerController::HoldSelectedUnits()
 
 void AHoldTheLinePlayerController::CycleSelectedStance()
 {
-	if (!HasAuthority())
-	{
-		ServerCycleStance(SelectedUnits);
-		StatusMessage = TEXT("Stance changed.");
-		return;
-	}
-
-	EUnitStance ShownStance = EUnitStance::Aggressive;
-	bool bAny = false;
+	AUnitCharacter* First = nullptr;
 	for (AUnitCharacter* Unit : SelectedUnits)
 	{
 		if (IsValid(Unit) && !Unit->IsDead())
 		{
-			Unit->CycleStance();
-			ShownStance = Unit->GetStance();
-			bAny = true;
+			First = Unit;
+			break;
 		}
 	}
-	if (bAny)
+	if (!First)
 	{
-		StatusMessage = FString::Printf(TEXT("Stance: %s."), *FHoldTheLineData::GetStanceName(ShownStance).ToString());
+		return;
 	}
+
+	EUnitStance NextStance = EUnitStance::Aggressive;
+	switch (First->GetStance())
+	{
+	case EUnitStance::Aggressive:
+		NextStance = EUnitStance::Defensive;
+		break;
+	case EUnitStance::Defensive:
+		NextStance = EUnitStance::StandGround;
+		break;
+	case EUnitStance::StandGround:
+		NextStance = EUnitStance::NoAttack;
+		break;
+	default:
+		NextStance = EUnitStance::Aggressive;
+		break;
+	}
+
+	if (!HasAuthority())
+	{
+		ServerCycleStance(SelectedUnits);
+		StatusMessage = FString::Printf(TEXT("Stance: %s."), *FHoldTheLineData::GetStanceName(NextStance).ToString());
+		return;
+	}
+
+	for (AUnitCharacter* Unit : SelectedUnits)
+	{
+		if (IsValid(Unit) && !Unit->IsDead())
+		{
+			Unit->SetStance(NextStance);
+		}
+	}
+	StatusMessage = FString::Printf(TEXT("Stance: %s."), *FHoldTheLineData::GetStanceName(NextStance).ToString());
 }
 
 void AHoldTheLinePlayerController::ToggleDemolishMode()
@@ -1168,6 +1211,11 @@ void AHoldTheLinePlayerController::ClearSelection()
 
 void AHoldTheLinePlayerController::SelectUnit(AUnitCharacter* Unit, bool bAdd)
 {
+	if (bBuildMode)
+	{
+		bBuildMode = false;
+		CancelBuildPlacement();
+	}
 	if (!bAdd)
 	{
 		ClearSelection();
@@ -1238,6 +1286,11 @@ void AHoldTheLinePlayerController::SelectAllOfSameType(AUnitCharacter* Unit, boo
 
 void AHoldTheLinePlayerController::SelectBuilding(ABuildingActor* Building)
 {
+	if (bBuildMode)
+	{
+		bBuildMode = false;
+		CancelBuildPlacement();
+	}
 	ClearSelection();
 	SelectedBuilding = Building;
 	if (Building)
@@ -1370,6 +1423,33 @@ void AHoldTheLinePlayerController::IssueContextCommand(const FHitResult& Hit, bo
 
 	AActor* HitActor = Hit.GetActor();
 	const bool bAttackMove = bAttackMovePending || FHoldTheLineBindings::IsAttackMoveModDown(this);
+
+	if (bQueue)
+	{
+		if (ALineFormationManager* QueueFormations = ALineFormationManager::Get(GetWorld()))
+		{
+			TArray<AUnitCharacter*> QueueUnits;
+			for (AUnitCharacter* Unit : SelectedUnits)
+			{
+				if (IsValid(Unit) && !Unit->IsDead())
+				{
+					QueueUnits.Add(Unit);
+				}
+			}
+			if (QueueFormations->QueueFormationWaypoint(QueueUnits, Hit.Location, bAttackMove))
+			{
+				for (AUnitCharacter* Unit : QueueUnits)
+				{
+					if (!Unit->IsInLineFormation())
+					{
+						Unit->IssueMove(Hit.Location, bAttackMove, true);
+					}
+				}
+				StatusMessage = TEXT("Order queued.");
+				return;
+			}
+		}
+	}
 
 	TArray<AUnitCharacter*> LineUnits;
 	TArray<AUnitCharacter*> SupportUnits;
@@ -1581,13 +1661,17 @@ void AHoldTheLinePlayerController::BeginBuildPlacement(EBuildingType BuildingTyp
 	RestoreGameInput();
 	StatusMessage = TEXT("Place the building. WASD pans, comma/period rotate, left-click places, right-click or Esc stops.");
 
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	BuildGhost = GetWorld()->SpawnActor<ABuildingActor>(ABuildingActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	BuildGhost = GetWorld()->SpawnActorDeferred<ABuildingActor>(
+		ABuildingActor::StaticClass(),
+		FTransform::Identity,
+		nullptr,
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (BuildGhost)
 	{
 		BuildGhost->SetGhostPreview(true, true);
 		BuildGhost->InitializeBuilding(GetLocalFaction(), BuildingType, false);
+		BuildGhost->FinishSpawning(FTransform::Identity);
 	}
 }
 

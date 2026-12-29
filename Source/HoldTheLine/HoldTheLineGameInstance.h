@@ -83,6 +83,7 @@ private:
 	void StopRelay();
 	bool TickRelay(float DeltaTime);
 	bool TickUpdate(float DeltaTime);
+	bool TickAudio(float DeltaTime);
 	void PollRelayStatus();
 	FString FindRelayExecutable() const;
 	FString RelayStatusPath() const;
@@ -105,6 +106,7 @@ private:
 	FProcHandle RelayHandle;
 	FTSTicker::FDelegateHandle RelayTickerHandle;
 	FTSTicker::FDelegateHandle UpdateTickerHandle;
+	FTSTicker::FDelegateHandle AudioTickerHandle;
 	FDelegateHandle NetworkFailureHandle;
 	FDelegateHandle TravelFailureHandle;
 	TMap<EBindAction, FKey> Bindings;

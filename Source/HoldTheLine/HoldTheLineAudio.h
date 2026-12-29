@@ -56,6 +56,7 @@ public:
 	void Play(const UObject* WorldContext, EHoldTheLineSound Sound, const FVector* Location = nullptr, float Pitch = 1.f);
 	void PlayUI(const UObject* WorldContext, EHoldTheLineSound Sound = EHoldTheLineSound::UIClick);
 	void ApplyMasterVolume(const UObject* WorldContext) const;
+	void TickRecovery(float DeltaSeconds);
 	void SetMenuMusic(bool bPlay);
 	UAudioComponent* SpawnSupportLoop(const UObject* WorldContext, EHoldTheLineSound Sound, const FVector& Location);
 	void UpdateSupportLoop(UAudioComponent* Component, EHoldTheLineSound Sound, const FVector& Location) const;
@@ -73,6 +74,7 @@ private:
 	bool LoadPcmWav(const TCHAR* FileName, TArray<uint8>& OutPcm, int32& OutSampleRate, int32& OutChannels, bool bForceMono) const;
 	UHoldTheLineLoopWave* MakeLoopWave(EHoldTheLineSound Sound) const;
 	USoundWaveProcedural* MakePlaybackWave(EHoldTheLineSound Sound);
+	void PruneLiveWaves();
 	bool ShouldPlay(EHoldTheLineSound Sound) const;
 	void MarkPlayed(EHoldTheLineSound Sound);
 	float GetPlayVolume(EHoldTheLineSound Sound, const UObject* WorldContext, const FVector* Location) const;
@@ -83,6 +85,8 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<USoundWaveProcedural>> LiveWaves;
+
+	TArray<float> LiveWaveExpire;
 
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> MenuMusicComponent;
@@ -98,4 +102,5 @@ private:
 	TMap<EHoldTheLineSound, float> LastPlayTime;
 	TMap<EHoldTheLineSound, int32> RecentPlayCount;
 	float RecentWindowStart = 0.f;
+	float RecoveryTimer = 0.f;
 };

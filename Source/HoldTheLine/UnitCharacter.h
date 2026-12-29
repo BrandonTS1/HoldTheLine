@@ -113,6 +113,7 @@ public:
 	void FaceActor(const AActor* Target);
 	bool TryBeginMusketShot(AActor* Target);
 	bool IsFiringMusket() const { return CombatAnim != ECombatAnim::None && CombatAnim != ECombatAnim::Aim; }
+	void RestoreHoldStanceIfNeeded();
 
 	UPROPERTY()
 	TWeakObjectPtr<AActor> AttackTarget;
@@ -150,8 +151,14 @@ public:
 	float ReloadRemaining = 0.f;
 	float FootstepTimer = 0.f;
 	bool bHasAttackMoveDestination = false;
+	UPROPERTY(Replicated)
 	bool bHoldPosition = false;
 	bool bPatrolTowardTarget = true;
+	bool bPlayerPickedStance = false;
+	EUnitStance StanceBeforeHold = EUnitStance::Aggressive;
+	bool bMoraleShocked = false;
+	FVector LastClientLocation = FVector::ZeroVector;
+	bool bHasLastClientLocation = false;
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "Unit")
@@ -184,10 +191,10 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_UnitIdentity)
 	EUnitType UnitType = EUnitType::Worker;
 
-	UPROPERTY()
+	UPROPERTY(Replicated)
 	EUnitOrder CurrentOrder = EUnitOrder::Idle;
 
-	UPROPERTY()
+	UPROPERTY(Replicated)
 	EUnitStance Stance = EUnitStance::Aggressive;
 
 	UPROPERTY()
@@ -208,7 +215,7 @@ protected:
 	UPROPERTY(Replicated)
 	bool bDead = false;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_Downed)
 	bool bDowned = false;
 
 	UPROPERTY(Replicated)
@@ -234,6 +241,10 @@ protected:
 
 	UFUNCTION()
 	void OnRep_UnitIdentity();
+	UFUNCTION()
+	void OnRep_Downed();
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayShot(AActor* Target, bool bHit, FVector_NetQuantize Impact);
 	void ApplyVisuals();
 	void ApplyImportedMesh();
 	void ApplyFieldGunMesh();
@@ -262,6 +273,8 @@ protected:
 	void SpawnMissImpact(const AActor* Target);
 	float GetHitChance(const AActor* Target) const;
 	void FinishMusketShot();
+	void PlayShotVisuals(AActor* Target, bool bHit, const FVector& Impact);
+	FVector ComputeMissImpact(const AActor* Target) const;
 	void HandleDeath();
 	void EnterDowned();
 	void FinishPermanentDeath();

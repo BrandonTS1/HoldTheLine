@@ -45,7 +45,7 @@ public:
 	AActor* FindNearestUnburiedBody(const FVector& From, float MaxRange, const AActor* Ignore = nullptr) const;
 	void InitializeTowns();
 	EFaction GetTownOwner(int32 TownIndex) const;
-	int32 GetTownCount() const { return Towns.Num(); }
+	int32 GetTownCount() const { return 0; }
 	FVector GetTownCenter(int32 TownIndex) const;
 	int32 GetOwnedTownCount(EFaction Faction) const;
 	float GetTownRadius(int32 TownIndex) const;
@@ -71,6 +71,8 @@ public:
 	bool HasGuerrillaWarfare(EFaction Faction) const;
 	bool UsesLineDoctrine(EFaction Faction) const { return !HasGuerrillaWarfare(Faction); }
 	void UnlockGuerrillaWarfare(EFaction Faction);
+	void NotifyDeadBody(const FVector& Location, const FRotator& Rotation, EFaction Faction, int32 Seed);
+	void NotifyCannonCrater(const FVector& Location, float Radius);
 
 	int32 GetSoldierCap() const { return FHoldTheLineData::GetSoldierCap(); }
 	int32 GetSoldierCount(EFaction Faction) const;
@@ -130,6 +132,10 @@ protected:
 	void UpdateTownCapture(float DeltaSeconds);
 	void UpdateTownIncome(float DeltaSeconds);
 	void UpdateBattlefield(float DeltaSeconds);
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastSpawnDeadBody(FVector_NetQuantize Location, FRotator Rotation, EFaction Faction, int32 Seed);
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastSpawnCannonCrater(FVector_NetQuantize Location, float Radius);
 	void SyncTownOwners();
 	UFUNCTION()
 	void OnRep_TownOwners();

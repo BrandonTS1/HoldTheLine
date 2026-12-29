@@ -4,6 +4,7 @@
 #include "UnitCharacter.h"
 #include "LineFormationManager.h"
 #include "TownFlagActor.h"
+#include "CannonCraterActor.h"
 #include "TerrainGround.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
@@ -35,8 +36,7 @@ void AHoldTheLineGameState::BeginPlay()
 			AHoldTheLineGameMode::EnsureWorldBasics(World);
 			HoldTheLineTerrain::SpawnMassachusettsTerrain(World);
 			HoldTheLineTerrain::SpawnColonyDressing(World);
-			InitializeTowns();
-			if (HasAuthority() && !ALineFormationManager::Get(World))
+			if (!ALineFormationManager::Get(World))
 			{
 				FActorSpawnParameters FormationParams;
 				FormationParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -79,26 +79,7 @@ void AHoldTheLineGameState::SyncTownOwners()
 
 void AHoldTheLineGameState::OnRep_TownOwners()
 {
-	if (Towns.Num() == 0)
-	{
-		InitializeTowns();
-	}
-	for (int32 Index = 0; Index < Towns.Num(); ++Index)
-	{
-		const EFaction TownOwner = ReplicatedTownOwners.IsValidIndex(Index) ? ReplicatedTownOwners[Index] : EFaction::Neutral;
-		Towns[Index].Owner = TownOwner;
-		Towns[Index].Challenger = ReplicatedTownChallengers.IsValidIndex(Index) ? ReplicatedTownChallengers[Index] : EFaction::Neutral;
-		Towns[Index].Progress = ReplicatedTownProgress.IsValidIndex(Index) ? ReplicatedTownProgress[Index] : 0.f;
-		if (!Towns[Index].Flag.IsValid())
-		{
-			InitializeTowns();
-		}
-		if (ATownFlagActor* Flag = Towns[Index].Flag.Get())
-		{
-			Flag->SetOwnerFaction(TownOwner);
-			Flag->SetRaised(TownOwner != EFaction::Neutral);
-		}
-	}
+	Towns.Reset();
 }
 
 void AHoldTheLineGameState::Tick(float DeltaSeconds)
@@ -110,13 +91,7 @@ void AHoldTheLineGameState::Tick(float DeltaSeconds)
 		{
 			TreatyRemaining = FMath::Max(0.f, TreatyRemaining - DeltaSeconds);
 		}
-		UpdateTownCapture(DeltaSeconds);
-		UpdateTownIncome(DeltaSeconds);
 		UpdateBattlefield(DeltaSeconds);
-	}
-	else if (!HasAuthority())
-	{
-		InitializeTowns();
 	}
 }
 
@@ -443,67 +418,38 @@ ABuildingActor* AHoldTheLineGameState::FindNearestMedicalTent(EFaction Faction, 
 	return Best;
 }
 
-void AHoldTheLineGameState::InitializeTowns()
+void AHoldTheLineGameState::NotifyDeadBody(const FVector& Location, const FRotator& Rotation, EFaction Faction, int32 Seed)
 {
-	if (!GetWorld())
+	if (HasAuthority())
+	{
+		MulticastSpawnDeadBody(Location, Rotation, Faction, Seed);
+	}
+}
+
+void AHoldTheLineGameState::NotifyCannonCrater(const FVector& Location, float Radius)
+{
+	(void)Location;
+	(void)Radius;
+}
+
+void AHoldTheLineGameState::MulticastSpawnDeadBody_Implementation(FVector_NetQuantize Location, FRotator Rotation, EFaction Faction, int32 Seed)
+{
+	if (HasAuthority())
 	{
 		return;
 	}
+	HoldTheLineTerrain::SpawnDeadBody(GetWorld(), Location, Rotation, Faction, Seed);
+}
 
-	TArray<FVector> Centers;
-	TArray<float> Radii;
-	HoldTheLineTerrain::GetTownSites(Centers, Radii);
-	if (Towns.Num() == 0)
-	{
-		for (int32 Index = 0; Index < Centers.Num(); ++Index)
-		{
-			FTownCapture Town;
-			Town.Center = Centers[Index];
-			Town.Radius = Radii.IsValidIndex(Index) ? Radii[Index] : 900.f;
-			Towns.Add(Town);
-		}
-	}
+void AHoldTheLineGameState::MulticastSpawnCannonCrater_Implementation(FVector_NetQuantize Location, float Radius)
+{
+	(void)Location;
+	(void)Radius;
+}
 
-	TArray<AActor*> ExistingFlags;
-	UGameplayStatics::GetAllActorsOfClass(GetWorld(), ATownFlagActor::StaticClass(), ExistingFlags);
-	for (int32 Index = 0; Index < Towns.Num(); ++Index)
-	{
-		if (Towns[Index].Flag.IsValid())
-		{
-			continue;
-		}
-
-		ATownFlagActor* MatchedFlag = nullptr;
-		for (AActor* FlagActor : ExistingFlags)
-		{
-			if (ATownFlagActor* Flag = Cast<ATownFlagActor>(FlagActor))
-			{
-				if (Flag->GetTownIndex() == Index)
-				{
-					MatchedFlag = Flag;
-					break;
-				}
-			}
-		}
-
-		if (!MatchedFlag && HasAuthority())
-		{
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			MatchedFlag = GetWorld()->SpawnActor<ATownFlagActor>(ATownFlagActor::StaticClass(), Towns[Index].Center, FRotator::ZeroRotator, Params);
-			if (MatchedFlag)
-			{
-				MatchedFlag->InitializeFlag(Index, Towns[Index].Center);
-			}
-		}
-
-		Towns[Index].Flag = MatchedFlag;
-	}
-
-	if (HasAuthority())
-	{
-		SyncTownOwners();
-	}
+void AHoldTheLineGameState::InitializeTowns()
+{
+	Towns.Reset();
 }
 
 EFaction AHoldTheLineGameState::GetTownOwner(int32 TownIndex) const
@@ -522,16 +468,8 @@ FVector AHoldTheLineGameState::GetTownCenter(int32 TownIndex) const
 
 int32 AHoldTheLineGameState::GetOwnedTownCount(EFaction Faction) const
 {
-	int32 Count = 0;
-	const int32 TownCount = FMath::Max(Towns.Num(), ReplicatedTownOwners.Num());
-	for (int32 Index = 0; Index < TownCount; ++Index)
-	{
-		if (GetTownOwner(Index) == Faction)
-		{
-			++Count;
-		}
-	}
-	return Count;
+	(void)Faction;
+	return 0;
 }
 
 float AHoldTheLineGameState::GetTownRadius(int32 TownIndex) const
@@ -559,27 +497,14 @@ float AHoldTheLineGameState::GetTownCaptureProgress(int32 TownIndex) const
 
 void AHoldTheLineGameState::GetTownIncomePerTick(EFaction Faction, int32& OutFood, int32& OutPowder) const
 {
-	const int32 Owned = GetOwnedTownCount(Faction);
-	OutFood = Owned * 3;
-	OutPowder = Owned * 1;
+	(void)Faction;
+	OutFood = 0;
+	OutPowder = 0;
 }
 
 void AHoldTheLineGameState::UpdateTownIncome(float DeltaSeconds)
 {
-	TownIncomeTimer += DeltaSeconds;
-	if (TownIncomeTimer < 4.f)
-	{
-		return;
-	}
-	TownIncomeTimer = 0.f;
-	for (const FTownCapture& Town : Towns)
-	{
-		if (Town.Owner == EFaction::Continental || Town.Owner == EFaction::British)
-		{
-			AddResource(Town.Owner, EResourceType::Food, 3);
-			AddResource(Town.Owner, EResourceType::Powder, 1);
-		}
-	}
+	(void)DeltaSeconds;
 }
 
 void AHoldTheLineGameState::UpdateBattlefield(float DeltaSeconds)
@@ -606,103 +531,5 @@ void AHoldTheLineGameState::UpdateBattlefield(float DeltaSeconds)
 
 void AHoldTheLineGameState::UpdateTownCapture(float DeltaSeconds)
 {
-	if (IsTreatyActive())
-	{
-		return;
-	}
-
-	if (Towns.Num() == 0)
-	{
-		InitializeTowns();
-	}
-
-	for (FTownCapture& Town : Towns)
-	{
-		int32 ContinentalCount = 0;
-		int32 BritishCount = 0;
-		for (AUnitCharacter* Unit : Units)
-		{
-			if (!IsValid(Unit) || Unit->IsDead() || Unit->IsWorker() || Unit->IsNonCombatSupport())
-			{
-				continue;
-			}
-			if (FVector::Dist2D(Unit->GetActorLocation(), Town.Center) > Town.Radius)
-			{
-				continue;
-			}
-			if (Unit->GetFaction() == EFaction::Continental)
-			{
-				++ContinentalCount;
-			}
-			else if (Unit->GetFaction() == EFaction::British)
-			{
-				++BritishCount;
-			}
-		}
-
-		EFaction Present = EFaction::Neutral;
-		if (ContinentalCount > 0 && BritishCount == 0)
-		{
-			Present = EFaction::Continental;
-		}
-		else if (BritishCount > 0 && ContinentalCount == 0)
-		{
-			Present = EFaction::British;
-		}
-
-		ATownFlagActor* Flag = Town.Flag.Get();
-		if (Present == EFaction::Neutral)
-		{
-			Town.Challenger = EFaction::Neutral;
-			Town.Progress = 0.f;
-			if (Flag)
-			{
-				Flag->SetOwnerFaction(Town.Owner);
-				Flag->SetRaised(Town.Owner != EFaction::Neutral && ContinentalCount == 0 && BritishCount == 0);
-				if (ContinentalCount > 0 && BritishCount > 0)
-				{
-					Flag->SetRaised(false);
-				}
-			}
-			continue;
-		}
-
-		if (Present == Town.Owner)
-		{
-			Town.Challenger = EFaction::Neutral;
-			Town.Progress = 0.f;
-			if (Flag)
-			{
-				Flag->SetOwnerFaction(Town.Owner);
-				Flag->SetRaised(true);
-			}
-			continue;
-		}
-
-		if (Town.Challenger != Present)
-		{
-			Town.Challenger = Present;
-			Town.Progress = 0.f;
-		}
-
-		if (Flag)
-		{
-			Flag->SetRaised(false);
-		}
-
-		Town.Progress = FMath::Clamp(Town.Progress + DeltaSeconds / 6.f, 0.f, 1.f);
-		if (Town.Progress >= 1.f)
-		{
-			Town.Owner = Present;
-			Town.Challenger = EFaction::Neutral;
-			Town.Progress = 0.f;
-			if (Flag)
-			{
-				Flag->SetOwnerFaction(Town.Owner);
-				Flag->SetRaised(true);
-			}
-			UHoldTheLineAudio::PlayCue(this, EHoldTheLineSound::TownCapture, Town.Center);
-		}
-	}
-	SyncTownOwners();
+	(void)DeltaSeconds;
 }

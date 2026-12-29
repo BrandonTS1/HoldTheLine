@@ -295,7 +295,7 @@ void UMainMenuWidget::BuildLayout()
 	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("MULTIPLAYER"), 22, Brass, true));
 	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("Internet 1v1. Host a match, then share the room code."), 13, Mute, false));
 	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("Works across different networks. Same-WiFi LAN join is still available."), 12, Mute, false));
-	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("Optional treaty: no attacking or town capturing until it ends."), 12, Mute, false));
+	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("Optional treaty: no attacking until it ends."), 12, Mute, false));
 	{
 		UHorizontalBox* TreatyRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TreatyRow"));
 		UTextBlock* TreatyLabel = MakeLabel(TEXT("Treaty time"), 13, Cream, true);

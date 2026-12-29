@@ -83,7 +83,7 @@ FUnitStats FHoldTheLineData::GetUnitStats(EFaction Faction, EUnitType UnitType)
 			Stats.AttackRange = 1450.f;
 			Stats.ReloadTime = 3.1f;
 			Stats.AggroRange = 1600.f;
-			Stats.TrainCost = MakeCost(0, 70, 30);
+			Stats.TrainCost = MakeCost(0, 100, 45);
 		}
 		else
 		{
@@ -94,7 +94,7 @@ FUnitStats FHoldTheLineData::GetUnitStats(EFaction Faction, EUnitType UnitType)
 			Stats.AttackRange = 720.f;
 			Stats.ReloadTime = 2.35f;
 			Stats.AggroRange = 1000.f;
-			Stats.TrainCost = MakeCost(0, 75, 30);
+			Stats.TrainCost = MakeCost(0, 110, 50);
 		}
 		Stats.TrainTime = 12.f;
 		break;

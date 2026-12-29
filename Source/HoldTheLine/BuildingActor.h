@@ -111,14 +111,23 @@ protected:
 	UPROPERTY(Replicated)
 	float TrainProgress = 0.f;
 
-	UPROPERTY()
+	UPROPERTY(Replicated)
 	bool bHasRallyPoint = false;
 
-	UPROPERTY()
+	UPROPERTY(Replicated)
 	FVector RallyPoint = FVector::ZeroVector;
 
 	UPROPERTY()
 	float FarmTimer = 0.f;
+
+	UPROPERTY()
+	float PowderTimer = 0.f;
+
+	UPROPERTY()
+	bool bFoundationSpawned = false;
+
+	UPROPERTY()
+	bool bGrassCleared = false;
 
 	UFUNCTION()
 	void OnRep_BuildingState();
@@ -130,6 +139,7 @@ protected:
 	void ApplyConstructionStages();
 	void ApplyDamageLook();
 	void ApplyFarmFields();
+	void SpawnFoundationGravel();
 	void ApplyTrenchCollision();
 	void ApplyHeadquartersCollision();
 	void FinishConstruction();

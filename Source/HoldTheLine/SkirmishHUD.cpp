@@ -2,6 +2,7 @@
 #include "HoldTheLinePlayerController.h"
 #include "HoldTheLineGameState.h"
 #include "HoldTheLineGameInstance.h"
+#include "FactionTypes.h"
 #include "UnitCharacter.h"
 #include "BuildingActor.h"
 #include "Blueprint/WidgetTree.h"
@@ -159,7 +160,6 @@ void USkirmishHUD::BuildLayout()
 	AddChip(MakeChip(TEXT("FoodChip"), TEXT("FOOD"), FoodColor, FoodText));
 	AddChip(MakeChip(TEXT("PowderChip"), TEXT("POWDER"), PowderColor, PowderText));
 	AddChip(MakeChip(TEXT("SoldierChip"), TEXT("SOLDIERS"), SoldierColor, SoldierText));
-	AddChip(MakeChip(TEXT("TownChip"), TEXT("TOWNS"), HudBrass, TownText));
 
 	BottomBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BottomBar"));
 	BottomBar->SetBrushColor(HudInk);
@@ -542,58 +542,7 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 	if (TownText)
 	{
-		int32 TownFood = 0;
-		int32 TownPowder = 0;
-		GS->GetTownIncomePerTick(LocalFaction, TownFood, TownPowder);
-		FString TownLabel = FString::Printf(TEXT("%d"), GS->GetOwnedTownCount(LocalFaction));
-		if (TownFood > 0 || TownPowder > 0)
-		{
-			TownLabel += FString::Printf(TEXT("   +%d food"), TownFood);
-		}
-
-		FString CaptureHint;
-		const TArray<AUnitCharacter*>& TownUnits = OwnerController->GetSelectedUnits();
-		for (int32 TownIndex = 0; TownIndex < GS->GetTownCount(); ++TownIndex)
-		{
-			const EFaction Challenger = GS->GetTownChallenger(TownIndex);
-			const float Progress = GS->GetTownCaptureProgress(TownIndex);
-			if (Challenger == EFaction::Neutral || Progress <= 0.f)
-			{
-				continue;
-			}
-
-			bool bLocalNearby = false;
-			const FVector Center = GS->GetTownCenter(TownIndex);
-			const float Radius = GS->GetTownRadius(TownIndex);
-			for (AUnitCharacter* Unit : TownUnits)
-			{
-				if (Unit && FVector::Dist2D(Unit->GetActorLocation(), Center) <= Radius)
-				{
-					bLocalNearby = true;
-					break;
-				}
-			}
-			if (!bLocalNearby && Challenger != LocalFaction)
-			{
-				continue;
-			}
-
-			if (Challenger == LocalFaction)
-			{
-				CaptureHint = FString::Printf(TEXT("Capturing %.0f%%"), Progress * 100.f);
-			}
-			else
-			{
-				CaptureHint = FString::Printf(TEXT("Losing town %.0f%%"), Progress * 100.f);
-			}
-			break;
-		}
-		if (!CaptureHint.IsEmpty())
-		{
-			TownLabel += TEXT("   ");
-			TownLabel += CaptureHint;
-		}
-		TownText->SetText(FText::FromString(TownLabel));
+		TownText->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
 	const TArray<AUnitCharacter*>& Units = OwnerController->GetSelectedUnits();
@@ -669,7 +618,7 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 		else if (Units[0]->IsTrumpeter())
 		{
-			Detail += TEXT("\nTrumpeter. Nearby friends recover morale and resist routing.");
+			Detail += TEXT("\nTrumpeter. Nearby friends recover morale faster.");
 		}
 		Detail += FString::Printf(TEXT("\n%s    Morale %.0f"), *FHoldTheLineData::GetStanceName(Units[0]->GetStance()).ToString(), Units[0]->GetMorale());
 		if (Units[0]->GetMorale() <= 30.f)
@@ -688,10 +637,6 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 				Detail += TEXT("  Needs a tent");
 			}
 		}
-		if (Units[0]->IsRouting())
-		{
-			Detail += TEXT("\nRouting. Rally near friends or a medical tent.");
-		}
 		if (Units[0]->IsHoldingPosition())
 		{
 			Detail += TEXT("    Holding ground");
@@ -700,8 +645,10 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	else if (Units.Num() > 1)
 	{
 		int32 LineCount = 0;
-		int32 RoutingCount = 0;
 		int32 SickCount = 0;
+		EUnitStance GroupStance = EUnitStance::Aggressive;
+		bool bHaveStance = false;
+		bool bMixedStance = false;
 		float HealthSum = 0.f;
 		float MaxSum = 0.f;
 		float MoraleSum = 0.f;
@@ -720,9 +667,14 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 			{
 				++LineCount;
 			}
-			if (Unit->IsRouting())
+			if (!bHaveStance)
 			{
-				++RoutingCount;
+				GroupStance = Unit->GetStance();
+				bHaveStance = true;
+			}
+			else if (Unit->GetStance() != GroupStance)
+			{
+				bMixedStance = true;
 			}
 			if (Unit->IsSick() || Unit->GetSickness() >= 8.f)
 			{
@@ -732,11 +684,9 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		Title = FString::Printf(TEXT("%d units selected"), Units.Num());
 		HealthPct = MaxSum > 0.f ? HealthSum / MaxSum : 0.f;
 		bShowHealth = true;
-		Detail = FString::Printf(TEXT("Average morale %.0f"), Counted > 0 ? MoraleSum / Counted : 0.f);
-		if (RoutingCount > 0)
-		{
-			Detail += FString::Printf(TEXT("    %d routing"), RoutingCount);
-		}
+		Detail = FString::Printf(TEXT("%s    Average morale %.0f"),
+			bMixedStance ? TEXT("Mixed") : *FHoldTheLineData::GetStanceName(GroupStance).ToString(),
+			Counted > 0 ? MoraleSum / Counted : 0.f);
 		if (SickCount > 0)
 		{
 			Detail += FString::Printf(TEXT("    %d sick"), SickCount);
@@ -892,7 +842,7 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (bShowTreaty)
 		{
 			const int32 Total = FMath::Max(0, FMath::CeilToInt(GS->GetTreatyRemaining()));
-			TreatyText->SetText(FText::FromString(FString::Printf(TEXT("TREATY  %d:%02d  no attacks or captures"), Total / 60, Total % 60)));
+			TreatyText->SetText(FText::FromString(FString::Printf(TEXT("TREATY  %d:%02d  no attacks"), Total / 60, Total % 60)));
 		}
 	}
 
@@ -1013,7 +963,19 @@ void USkirmishHUD::RefreshCommandButtons()
 	LastCommandSignature = Signature;
 	CommandRow->ClearChildren();
 
-	if (OwnerController->IsBuildMode())
+	const bool bTroopBuildingSelected = Building
+		&& Building->IsComplete()
+		&& Building->GetFaction() == OwnerController->GetLocalFaction()
+		&& (FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Worker)
+			|| FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Line)
+			|| FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Specialist)
+			|| FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Cavalry)
+			|| FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Drummer)
+			|| FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Trumpeter)
+			|| FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Artillery)
+			|| FHoldTheLineData::CanTrain(Building->GetBuildingType(), EUnitType::Medic));
+
+	if (OwnerController->IsBuildMode() && !bTroopBuildingSelected)
 	{
 		AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr;
 		auto AddBuild = [&](EBuildingType Type, const FString& Label, UButton*& OutButton)

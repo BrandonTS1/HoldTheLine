@@ -446,9 +446,11 @@ func (t *tunnel) startJoinOffer(remoteID string) error {
 	t.pc = pc
 	t.watchICE()
 
-	ordered := true
+	ordered := false
+	maxRetransmits := uint16(0)
 	dc, err := pc.CreateDataChannel("htl-udp", &webrtc.DataChannelInit{
-		Ordered: &ordered,
+		Ordered:        &ordered,
+		MaxRetransmits: &maxRetransmits,
 	})
 	if err != nil {
 		return err

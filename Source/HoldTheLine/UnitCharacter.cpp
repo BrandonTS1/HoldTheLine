@@ -135,6 +135,9 @@ void AUnitCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(AUnitCharacter, bRouting);
 	DOREPLIFETIME(AUnitCharacter, Morale);
 	DOREPLIFETIME(AUnitCharacter, Sickness);
+	DOREPLIFETIME(AUnitCharacter, Stance);
+	DOREPLIFETIME(AUnitCharacter, bHoldPosition);
+	DOREPLIFETIME(AUnitCharacter, CurrentOrder);
 }
 
 void AUnitCharacter::OnRep_UnitIdentity()
@@ -627,9 +630,24 @@ void AUnitCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!HasAuthority())
 	{
+		if (bDowned)
+		{
+			ApplyDownedPose();
+		}
 		UpdateCombatAnimation(DeltaSeconds);
 		UpdateMusketPose();
-		if (!bDead && GetVelocity().Size2D() > 40.f)
+		const FVector Now = GetActorLocation();
+		float ClientSpeed = 0.f;
+		if (bHasLastClientLocation && DeltaSeconds > KINDA_SMALL_NUMBER)
+		{
+			ClientSpeed = FVector::Dist2D(Now, LastClientLocation) / DeltaSeconds;
+		}
+		LastClientLocation = Now;
+		bHasLastClientLocation = true;
+		const bool bMoving = !bDead && !bDowned && ClientSpeed > 40.f;
+		UpdateWalkAnimation(bMoving);
+		UpdateArtilleryVisuals(bMoving, DeltaSeconds);
+		if (bMoving)
 		{
 			FootstepTimer -= DeltaSeconds;
 			if (FootstepTimer <= 0.f)
@@ -815,12 +833,16 @@ void AUnitCharacter::Tick(float DeltaSeconds)
 	{
 		Target = FormationSlot;
 		const float SlotError = FVector::Dist2D(GetActorLocation(), FormationSlot);
-		bShouldMove = CombatAnim != ECombatAnim::DrawShoot || SlotError > 56.f;
-		Accept = 42.f;
+		// Keep dressing into the assigned slot even while aiming or reloading.
+		// Firing is allowed in range, but the soldier still has to walk the line.
+		bShouldMove = SlotError > 56.f;
+		Accept = 56.f;
 	}
-	else if (CurrentOrder == EUnitOrder::Move || CurrentOrder == EUnitOrder::AttackMove)
+	else if (CurrentOrder == EUnitOrder::Move || CurrentOrder == EUnitOrder::AttackMove || CurrentOrder == EUnitOrder::Patrol)
 	{
-		Target = MoveDestination;
+		Target = CurrentOrder == EUnitOrder::Patrol
+			? (bPatrolTowardTarget ? PatrolTarget : PatrolHome)
+			: MoveDestination;
 		bShouldMove = true;
 		Accept = 90.f;
 	}
@@ -1016,7 +1038,10 @@ void AUnitCharacter::Tick(float DeltaSeconds)
 		{
 			AI->StopMovement();
 		}
-		if (!bInLineFormation || CurrentOrder != EUnitOrder::Attack || !AttackTarget.IsValid())
+		const float SlotError = bInLineFormation ? FVector::Dist2D(GetActorLocation(), FormationSlot) : 0.f;
+		const bool bKeepFormationShot = bInLineFormation
+			&& (CombatAnim == ECombatAnim::DrawShoot || CombatAnim == ECombatAnim::Reload || CombatAnim == ECombatAnim::Aim);
+		if (!bKeepFormationShot && (!bInLineFormation || CurrentOrder != EUnitOrder::Attack || !AttackTarget.IsValid()))
 		{
 			CombatAnim = ECombatAnim::None;
 			bMusketDrawn = false;
@@ -1029,10 +1054,7 @@ void AUnitCharacter::Tick(float DeltaSeconds)
 		UpdateStuckRecovery(Target, DeltaSeconds);
 		const FVector SteerTarget = ChooseSteerPoint(Target, Accept);
 		MoveToward(SteerTarget, Target, Accept, DeltaSeconds);
-		if (bInLineFormation && FVector::Dist2D(GetActorLocation(), FormationSlot) > 40.f)
-		{
-			SeparateFromNearbyUnits();
-		}
+		SeparateFromNearbyUnits();
 		UpdateWalkAnimation(true);
 		UpdateArtilleryVisuals(true, DeltaSeconds);
 		FootstepTimer -= DeltaSeconds;
@@ -1045,11 +1067,6 @@ void AUnitCharacter::Tick(float DeltaSeconds)
 	else
 	{
 		FVector Idle = GetActorLocation();
-		if (bInLineFormation && FVector::Dist2D(GetActorLocation(), FormationSlot) <= Accept + 8.f)
-		{
-			Idle.X = FormationSlot.X;
-			Idle.Y = FormationSlot.Y;
-		}
 		if (HoldTheLineTerrain::OverlapsMovementObstacle(GetWorld(), Idle, HoldTheLineTerrain::BuildingMoveClearance(Stats.CapsuleRadius), HoldTheLineTerrain::TownMoveClearance(Stats.CapsuleRadius)))
 		{
 			Idle = HoldTheLineTerrain::PushOutOfMovementObstacles(GetWorld(), Idle, HoldTheLineTerrain::BuildingMoveClearance(Stats.CapsuleRadius), HoldTheLineTerrain::TownMoveClearance(Stats.CapsuleRadius));
@@ -1674,11 +1691,11 @@ void AUnitCharacter::SeparateFromNearbyUnits()
 		return;
 	}
 
-	const float MinDist = 98.f;
+	const float MinDist = bInLineFormation ? 98.f : 86.f;
 	FVector Push = FVector::ZeroVector;
 	for (AUnitCharacter* Other : GS->GetUnits())
 	{
-		if (!IsValid(Other) || Other == this || Other->IsDead())
+		if (!IsValid(Other) || Other == this || Other->IsDead() || Other->IsDowned())
 		{
 			continue;
 		}
@@ -1706,7 +1723,7 @@ void AUnitCharacter::SeparateFromNearbyUnits()
 		return;
 	}
 
-	FVector Next = GetActorLocation() + Push.GetClampedToMaxSize(16.f);
+	FVector Next = GetActorLocation() + Push.GetClampedToMaxSize(bInLineFormation ? 16.f : 12.f);
 	if (OverlapsBlockingBuilding(Next, FormationSlot, 22.f))
 	{
 		const FVector Away = Push.GetSafeNormal2D();
@@ -2233,12 +2250,12 @@ float AUnitCharacter::GetHitChance(const AActor* Target) const
 	return FMath::Clamp(Chance, 0.16f, 0.90f);
 }
 
-void AUnitCharacter::SpawnMissImpact(const AActor* Target)
+FVector AUnitCharacter::ComputeMissImpact(const AActor* Target) const
 {
 	UWorld* World = GetWorld();
 	if (!World || !Target)
 	{
-		return;
+		return Target ? Target->GetActorLocation() : GetActorLocation();
 	}
 
 	const bool bCannon = UnitType == EUnitType::Artillery;
@@ -2249,7 +2266,19 @@ void AUnitCharacter::SpawnMissImpact(const AActor* Target)
 	FVector Impact = TargetLoc
 		+ Side * SideSign * FMath::FRandRange(bCannon ? 90.f : 55.f, bCannon ? 170.f : 110.f)
 		+ Away * FMath::FRandRange(bCannon ? -40.f : -25.f, bCannon ? 70.f : 40.f);
-	Impact = HoldTheLineTerrain::SnapToGround(World, Impact, bCannon ? 6.f : 10.f);
+	return HoldTheLineTerrain::SnapToGround(World, Impact, bCannon ? 6.f : 10.f);
+}
+
+void AUnitCharacter::SpawnMissImpact(const AActor* Target)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Target)
+	{
+		return;
+	}
+
+	const bool bCannon = UnitType == EUnitType::Artillery;
+	const FVector Impact = ComputeMissImpact(Target);
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -2282,14 +2311,83 @@ void AUnitCharacter::SpawnMissImpact(const AActor* Target)
 		UHoldTheLineAudio::PlayCue(this, EHoldTheLineSound::Hit, Impact, 0.82f);
 	}
 
-	if (bCannon)
+	if (bCannon && HasAuthority())
 	{
+		const float Radius = FMath::FRandRange(70.f, 105.f);
 		ACannonCraterActor* Crater = World->SpawnActor<ACannonCraterActor>(Impact, FRotator::ZeroRotator, Params);
 		if (Crater)
 		{
-			Crater->InitCrater(FMath::FRandRange(70.f, 105.f));
+			Crater->InitCrater(Radius);
+		}
+		if (AHoldTheLineGameState* GS = World->GetGameState<AHoldTheLineGameState>())
+		{
+			GS->NotifyCannonCrater(Impact, Radius);
 		}
 	}
+}
+
+void AUnitCharacter::PlayShotVisuals(AActor* Target, bool bHit, const FVector& Impact)
+{
+	SpawnMuzzleSmoke();
+	UHoldTheLineAudio::PlayCue(this, UnitType == EUnitType::Artillery ? EHoldTheLineSound::CannonFire : EHoldTheLineSound::MusketFire, GetMuzzleLocation(), FMath::FRandRange(0.94f, 1.06f));
+	if (!bHit && Target)
+	{
+		UWorld* World = GetWorld();
+		if (!World)
+		{
+			return;
+		}
+		const bool bCannon = UnitType == EUnitType::Artillery;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const int32 PuffCount = bCannon ? 7 : 4;
+		for (int32 i = 0; i < PuffCount; ++i)
+		{
+			if (!AMusketSmokeActor::CanSpawnPuff())
+			{
+				break;
+			}
+			const FVector Offset = FVector(FMath::FRandRange(-22.f, 22.f), FMath::FRandRange(-22.f, 22.f), FMath::FRandRange(6.f, 20.f));
+			AMusketSmokeActor* Puff = World->SpawnActor<AMusketSmokeActor>(Impact + Offset, FRotator::ZeroRotator, Params);
+			if (Puff)
+			{
+				const FVector Velocity = FVector(FMath::FRandRange(-22.f, 22.f), FMath::FRandRange(-22.f, 22.f), FMath::FRandRange(22.f, 48.f));
+				if (bCannon)
+				{
+					Puff->InitPuff(Velocity, FMath::FRandRange(0.42f, 0.68f), FMath::FRandRange(1.8f, 2.6f), 3.4f);
+				}
+				else
+				{
+					Puff->InitPuff(Velocity, FMath::FRandRange(0.20f, 0.34f), FMath::FRandRange(1.35f, 1.9f), 2.8f);
+				}
+			}
+		}
+		if (bCannon)
+		{
+			UHoldTheLineAudio::PlayCue(this, EHoldTheLineSound::Hit, Impact, 0.82f);
+		}
+	}
+}
+
+void AUnitCharacter::MulticastPlayShot_Implementation(AActor* Target, bool bHit, FVector_NetQuantize Impact)
+{
+	if (HasAuthority())
+	{
+		PlayShotVisuals(Target, bHit, Impact);
+		return;
+	}
+
+	PendingShotTarget = Target;
+	if (Target)
+	{
+		FaceActor(Target);
+	}
+	if (CombatAnim == ECombatAnim::None)
+	{
+		TryBeginMusketShot(Target);
+	}
+	PlayShotVisuals(Target, bHit, Impact);
+	bShotResolved = true;
 }
 
 void AUnitCharacter::FinishMusketShot()
@@ -2299,36 +2397,61 @@ void AUnitCharacter::FinishMusketShot()
 		return;
 	}
 	bShotResolved = true;
-	SpawnMuzzleSmoke();
-	UHoldTheLineAudio::PlayCue(this, UnitType == EUnitType::Artillery ? EHoldTheLineSound::CannonFire : EHoldTheLineSound::MusketFire, GetMuzzleLocation(), FMath::FRandRange(0.94f, 1.06f));
+	if (!HasAuthority())
+	{
+		return;
+	}
 
 	AActor* Target = PendingShotTarget.Get();
-	if (!Target || IsTreatyBlockingCombat())
+	bool bHit = false;
+	FVector Impact = Target ? Target->GetActorLocation() : GetActorLocation();
+	if (Target && !IsTreatyBlockingCombat())
 	{
-		return;
-	}
-
-	if (FMath::FRand() > GetHitChance(Target))
-	{
-		SpawnMissImpact(Target);
-		return;
-	}
-
-	const float Damage = Stats.AttackDamage;
-	if (AUnitCharacter* TargetUnit = Cast<AUnitCharacter>(Target))
-	{
-		if (!TargetUnit->IsDead())
+		if (FMath::FRand() > GetHitChance(Target))
 		{
-			TargetUnit->ApplyDamageAmount(Damage);
+			Impact = ComputeMissImpact(Target);
+			if (UnitType == EUnitType::Artillery)
+			{
+				UWorld* World = GetWorld();
+				if (World)
+				{
+					FActorSpawnParameters Params;
+					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					const float Radius = FMath::FRandRange(70.f, 105.f);
+					ACannonCraterActor* Crater = World->SpawnActor<ACannonCraterActor>(Impact, FRotator::ZeroRotator, Params);
+					if (Crater)
+					{
+						Crater->InitCrater(Radius);
+					}
+					if (AHoldTheLineGameState* GS = World->GetGameState<AHoldTheLineGameState>())
+					{
+						GS->NotifyCannonCrater(Impact, Radius);
+					}
+				}
+			}
+		}
+		else
+		{
+			bHit = true;
+			const float Damage = Stats.AttackDamage;
+			if (AUnitCharacter* TargetUnit = Cast<AUnitCharacter>(Target))
+			{
+				if (!TargetUnit->IsDead())
+				{
+					TargetUnit->ApplyDamageAmount(Damage);
+				}
+			}
+			else if (ABuildingActor* TargetBuilding = Cast<ABuildingActor>(Target))
+			{
+				if (!TargetBuilding->IsDestroyed())
+				{
+					TargetBuilding->ApplyDamageAmount(Damage);
+				}
+			}
 		}
 	}
-	else if (ABuildingActor* TargetBuilding = Cast<ABuildingActor>(Target))
-	{
-		if (!TargetBuilding->IsDestroyed())
-		{
-			TargetBuilding->ApplyDamageAmount(Damage);
-		}
-	}
+
+	MulticastPlayShot(Target, bHit, Impact);
 }
 
 void AUnitCharacter::SetupMusket()
@@ -2635,7 +2758,7 @@ void AUnitCharacter::IssueFormationMove(const FVector& Slot, bool bAttackMove)
 		bAttackMove = false;
 	}
 	ClearQueuedOrders();
-	bHoldPosition = false;
+	RestoreHoldStanceIfNeeded();
 	CurrentOrder = bAttackMove ? EUnitOrder::AttackMove : EUnitOrder::Move;
 	MoveDestination = Slot;
 	FormationSlot = Slot;
@@ -2698,7 +2821,7 @@ void AUnitCharacter::IssueMove(const FVector& Destination, bool bAttackMove, boo
 
 	LeaveFormation();
 	ClearQueuedOrders();
-	bHoldPosition = false;
+	RestoreHoldStanceIfNeeded();
 	CurrentOrder = bAttackMove ? EUnitOrder::AttackMove : EUnitOrder::Move;
 	MoveDestination = HoldTheLineTerrain::PushOutOfMovementObstacles(
 		GetWorld(),
@@ -2733,9 +2856,11 @@ void AUnitCharacter::IssueAttackUnit(AUnitCharacter* Target)
 	}
 	LeaveFormation();
 	ClearQueuedOrders();
-	bHoldPosition = false;
+	RestoreHoldStanceIfNeeded();
 	CurrentOrder = EUnitOrder::Attack;
 	AttackTarget = Target;
+	MoveDestination = GetActorLocation();
+	bHasAttackMoveDestination = false;
 	GatherTarget.Reset();
 	BuildTarget.Reset();
 	WorkTarget.Reset();
@@ -2757,9 +2882,11 @@ void AUnitCharacter::IssueAttackBuilding(ABuildingActor* Target)
 	}
 	LeaveFormation();
 	ClearQueuedOrders();
-	bHoldPosition = false;
+	RestoreHoldStanceIfNeeded();
 	CurrentOrder = EUnitOrder::Attack;
 	AttackTarget = Target;
+	MoveDestination = GetActorLocation();
+	bHasAttackMoveDestination = false;
 	GatherTarget.Reset();
 	BuildTarget.Reset();
 	WorkTarget.Reset();
@@ -2940,7 +3067,7 @@ void AUnitCharacter::StopOrder()
 {
 	LeaveFormation();
 	ClearQueuedOrders();
-	bHoldPosition = false;
+	RestoreHoldStanceIfNeeded();
 	bHasAttackMoveDestination = false;
 	CurrentOrder = EUnitOrder::Idle;
 	CombatAnim = ECombatAnim::None;
@@ -3003,7 +3130,7 @@ void AUnitCharacter::IssuePatrol(const FVector& Destination)
 	if (bDead) return;
 	LeaveFormation();
 	ClearQueuedOrders();
-	bHoldPosition = false;
+	RestoreHoldStanceIfNeeded();
 	CurrentOrder = EUnitOrder::Patrol;
 	PatrolHome = GetActorLocation();
 	PatrolTarget = Destination;
@@ -3021,6 +3148,10 @@ void AUnitCharacter::IssueHold()
 	if (bDead) return;
 	LeaveFormation();
 	ClearQueuedOrders();
+	if (!bPlayerPickedStance)
+	{
+		StanceBeforeHold = Stance;
+	}
 	bHoldPosition = true;
 	Stance = EUnitStance::StandGround;
 	CurrentOrder = EUnitOrder::Hold;
@@ -3036,9 +3167,20 @@ void AUnitCharacter::IssueHold()
 	}
 }
 
+void AUnitCharacter::RestoreHoldStanceIfNeeded()
+{
+	bHoldPosition = false;
+	if (!bPlayerPickedStance)
+	{
+		Stance = StanceBeforeHold;
+	}
+}
+
 void AUnitCharacter::SetStance(EUnitStance NewStance)
 {
+	bPlayerPickedStance = true;
 	Stance = NewStance;
+	StanceBeforeHold = NewStance;
 	if (Stance != EUnitStance::StandGround)
 	{
 		bHoldPosition = false;
@@ -3228,6 +3370,11 @@ void AUnitCharacter::TreatAtMedicalTent(float DeltaSeconds)
 
 void AUnitCharacter::ShockNearbyMorale()
 {
+	if (bMoraleShocked)
+	{
+		return;
+	}
+	bMoraleShocked = true;
 	AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr;
 	if (!GS)
 	{
@@ -3241,7 +3388,7 @@ void AUnitCharacter::ShockNearbyMorale()
 		}
 		if (FVector::Dist2D(Other->GetActorLocation(), GetActorLocation()) <= 900.f)
 		{
-			Other->AdjustMorale(-9.f);
+			Other->AdjustMorale(-2.f);
 		}
 	}
 }
@@ -3332,7 +3479,8 @@ void AUnitCharacter::UpdateMoraleAndSickness(float DeltaSeconds)
 	}
 	if (NearbyBodies > 0)
 	{
-		MoraleDelta -= (3.4f + NearbyBodies * 1.1f) * DeltaSeconds;
+		const float BodyDrain = FMath::Min(2.0f, (3.4f + NearbyBodies * 1.1f) * 0.25f);
+		MoraleDelta -= BodyDrain * DeltaSeconds;
 		Sickness = FMath::Clamp(Sickness + (0.22f + NearbyBodies * 0.08f) * DeltaSeconds, 0.f, 100.f);
 	}
 
@@ -3355,18 +3503,9 @@ void AUnitCharacter::UpdateMoraleAndSickness(float DeltaSeconds)
 	ApplyFullSicknessPenalty();
 
 	Morale = FMath::Clamp(Morale + MoraleDelta, 0.f, 100.f);
-	const float RoutThreshold = bNearTrumpeter ? 8.f : 22.f;
-	if (Morale <= RoutThreshold)
-	{
-		BeginRout();
-	}
-	else if (bRouting && Morale >= 48.f)
+	if (bRouting)
 	{
 		bRouting = false;
-		if (CurrentOrder == EUnitOrder::Move)
-		{
-			StopOrder();
-		}
 	}
 }
 
@@ -3400,6 +3539,18 @@ void AUnitCharacter::EnterDowned()
 	ApplyDownedPose();
 }
 
+void AUnitCharacter::OnRep_Downed()
+{
+	if (bDowned)
+	{
+		ApplyDownedPose();
+	}
+	else
+	{
+		ClearDownedPose();
+	}
+}
+
 void AUnitCharacter::FinishPermanentDeath()
 {
 	bDowned = false;
@@ -3411,6 +3562,10 @@ void AUnitCharacter::FinishPermanentDeath()
 	ShockNearbyMorale();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HoldTheLineTerrain::SpawnDeadBody(GetWorld(), GetActorLocation(), GetActorRotation(), Faction, GetTypeHash(GetActorLocation()));
+	if (AHoldTheLineGameState* NotifyGS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr)
+	{
+		NotifyGS->NotifyDeadBody(GetActorLocation(), GetActorRotation(), Faction, GetTypeHash(GetActorLocation()));
+	}
 	SetActorHiddenInGame(true);
 	if (AHoldTheLineGameState* GS = GetWorld()->GetGameState<AHoldTheLineGameState>())
 	{
@@ -3430,6 +3585,10 @@ void AUnitCharacter::LeaveUnclaimedGrave()
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ShockNearbyMorale();
 	HoldTheLineTerrain::SpawnDeadBody(GetWorld(), GetActorLocation(), GetActorRotation(), Faction, GetTypeHash(GetActorLocation()) + 17);
+	if (AHoldTheLineGameState* NotifyGS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr)
+	{
+		NotifyGS->NotifyDeadBody(GetActorLocation(), GetActorRotation(), Faction, GetTypeHash(GetActorLocation()) + 17);
+	}
 	SetActorHiddenInGame(true);
 	if (AHoldTheLineGameState* GS = GetWorld()->GetGameState<AHoldTheLineGameState>())
 	{

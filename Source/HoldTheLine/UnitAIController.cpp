@@ -224,9 +224,9 @@ void AUnitAIController::UpdateAttack(float DeltaSeconds)
 
 	if (Unit->IsInLineFormation())
 	{
-		if (FVector::Dist2D(Unit->GetActorLocation(), Unit->GetFormationSlot()) > 22.f)
+		if (FVector::Dist2D(Unit->GetActorLocation(), Unit->GetFormationSlot()) > 56.f)
 		{
-			SteerTo(Unit->GetFormationSlot(), 22.f);
+			SteerTo(Unit->GetFormationSlot(), 56.f);
 			return;
 		}
 		StopMovement();

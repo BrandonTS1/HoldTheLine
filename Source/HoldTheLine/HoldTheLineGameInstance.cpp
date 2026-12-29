@@ -39,6 +39,7 @@ void UHoldTheLineGameInstance::Init()
 	}
 	RelayTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHoldTheLineGameInstance::TickRelay));
 	UpdateTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHoldTheLineGameInstance::TickUpdate));
+	AudioTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHoldTheLineGameInstance::TickAudio));
 }
 
 void UHoldTheLineGameInstance::Shutdown()
@@ -52,6 +53,11 @@ void UHoldTheLineGameInstance::Shutdown()
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(UpdateTickerHandle);
 		UpdateTickerHandle.Reset();
+	}
+	if (AudioTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(AudioTickerHandle);
+		AudioTickerHandle.Reset();
 	}
 	if (Updater)
 	{
@@ -694,6 +700,15 @@ bool UHoldTheLineGameInstance::TickUpdate(float DeltaTime)
 	if (Updater)
 	{
 		Updater->Tick(DeltaTime);
+	}
+	return true;
+}
+
+bool UHoldTheLineGameInstance::TickAudio(float DeltaTime)
+{
+	if (Audio)
+	{
+		Audio->TickRecovery(DeltaTime);
 	}
 	return true;
 }

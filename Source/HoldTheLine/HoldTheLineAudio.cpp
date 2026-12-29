@@ -2,6 +2,7 @@
 #include "HoldTheLineGameInstance.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Sound/SoundGroups.h"
+#include "Sound/SoundBase.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
@@ -9,6 +10,7 @@
 #include "Audio.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -274,6 +276,8 @@ namespace
 void UHoldTheLineAudio::Initialize(UHoldTheLineGameInstance* InOwner)
 {
 	OwnerInstance = InOwner;
+	FApp::SetUnfocusedVolumeMultiplier(1.f);
+	FApp::SetVolumeMultiplier(1.f);
 	BuildCues();
 }
 
@@ -558,15 +562,38 @@ USoundWaveProcedural* UHoldTheLineAudio::MakePlaybackWave(EHoldTheLineSound Soun
 	Wave->Duration = CueDuration.FindRef(Sound);
 	Wave->SoundGroup = IsUISound(Sound) ? SOUNDGROUP_UI : SOUNDGROUP_Effects;
 	Wave->bLooping = false;
+	Wave->bProcedural = true;
+	Wave->VirtualizationMode = EVirtualizationMode::PlayWhenSilent;
 	Wave->SampleByteSize = sizeof(int16);
 	Wave->QueueAudio(PCM->GetData(), PCM->Num());
 
+	const UWorld* World = OwnerInstance ? OwnerInstance->GetWorld() : nullptr;
+	const float Now = World ? World->GetTimeSeconds() : 0.f;
 	LiveWaves.Add(Wave);
-	if (LiveWaves.Num() > 36)
-	{
-		LiveWaves.RemoveAt(0, LiveWaves.Num() - 36);
-	}
+	LiveWaveExpire.Add(Now + FMath::Max(Wave->Duration, 0.05f) + 0.35f);
 	return Wave;
+}
+
+void UHoldTheLineAudio::PruneLiveWaves()
+{
+	const UWorld* World = OwnerInstance ? OwnerInstance->GetWorld() : nullptr;
+	const float Now = World ? World->GetTimeSeconds() : 0.f;
+	for (int32 Index = LiveWaves.Num() - 1; Index >= 0; --Index)
+	{
+		const bool bExpired = !LiveWaveExpire.IsValidIndex(Index) || Now >= LiveWaveExpire[Index];
+		if (bExpired || !LiveWaves[Index])
+		{
+			LiveWaves.RemoveAt(Index);
+			if (LiveWaveExpire.IsValidIndex(Index))
+			{
+				LiveWaveExpire.RemoveAt(Index);
+			}
+		}
+	}
+	while (LiveWaveExpire.Num() > LiveWaves.Num())
+	{
+		LiveWaveExpire.RemoveAt(LiveWaveExpire.Num() - 1);
+	}
 }
 
 void UHoldTheLineAudio::Play(const UObject* WorldContext, EHoldTheLineSound Sound, const FVector* Location, float Pitch)
@@ -578,6 +605,12 @@ void UHoldTheLineAudio::Play(const UObject* WorldContext, EHoldTheLineSound Soun
 
 	const float Volume = GetPlayVolume(Sound, WorldContext, Location);
 	if (Volume <= 0.001f)
+	{
+		return;
+	}
+
+	PruneLiveWaves();
+	if (!IsUISound(Sound) && LiveWaves.Num() >= 24)
 	{
 		return;
 	}
@@ -605,6 +638,18 @@ void UHoldTheLineAudio::PlayUI(const UObject* WorldContext, EHoldTheLineSound So
 	Play(WorldContext, Sound, nullptr, 1.f);
 }
 
+void UHoldTheLineAudio::TickRecovery(float DeltaSeconds)
+{
+	RecoveryTimer += DeltaSeconds;
+	PruneLiveWaves();
+	if (RecoveryTimer < 0.5f)
+	{
+		return;
+	}
+	RecoveryTimer = 0.f;
+	ApplyMasterVolume(OwnerInstance);
+}
+
 void UHoldTheLineAudio::ApplyMasterVolume(const UObject* WorldContext) const
 {
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : (OwnerInstance ? OwnerInstance->GetWorld() : nullptr);
@@ -616,6 +661,7 @@ void UHoldTheLineAudio::ApplyMasterVolume(const UObject* WorldContext) const
 	{
 		const float Master = OwnerInstance ? OwnerInstance->GetMasterVolume() : 1.f;
 		Device->SetTransientPrimaryVolume(FMath::Clamp(Master, 0.f, 1.f));
+		FApp::SetVolumeMultiplier(1.f);
 	}
 	if (MenuMusicComponent)
 	{
