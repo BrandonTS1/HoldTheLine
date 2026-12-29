@@ -32,11 +32,11 @@
 
 namespace
 {
-	const FLinearColor Ink(0.06f, 0.07f, 0.09f, 0.94f);
-	const FLinearColor Panel(0.09f, 0.10f, 0.13f, 0.96f);
-	const FLinearColor Brass(0.74f, 0.60f, 0.30f, 1.f);
-	const FLinearColor Cream(0.93f, 0.89f, 0.78f, 1.f);
-	const FLinearColor Mute(0.68f, 0.66f, 0.58f, 1.f);
+	const FLinearColor HudInk(0.06f, 0.07f, 0.09f, 0.94f);
+	const FLinearColor HudPanel(0.09f, 0.10f, 0.13f, 0.96f);
+	const FLinearColor HudBrass(0.74f, 0.60f, 0.30f, 1.f);
+	const FLinearColor HudCream(0.93f, 0.89f, 0.78f, 1.f);
+	const FLinearColor HudMute(0.68f, 0.66f, 0.58f, 1.f);
 	const FLinearColor TimberColor(0.72f, 0.50f, 0.28f, 1.f);
 	const FLinearColor FoodColor(0.82f, 0.68f, 0.30f, 1.f);
 	const FLinearColor PowderColor(0.62f, 0.66f, 0.70f, 1.f);
@@ -95,7 +95,7 @@ UBorder* USkirmishHUD::MakeChip(const FString& Name, const FString& Label, const
 	LabelSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
 	LabelSlot->SetVerticalAlignment(VAlign_Center);
 
-	OutValue = MakeText(Name + TEXT("Value"), 16, Cream, true);
+	OutValue = MakeText(Name + TEXT("Value"), 16, HudCream, true);
 	OutValue->SetText(FText::FromString(TEXT("0")));
 	UHorizontalBoxSlot* ValueSlot = Row->AddChildToHorizontalBox(OutValue);
 	ValueSlot->SetVerticalAlignment(VAlign_Center);
@@ -113,7 +113,7 @@ void USkirmishHUD::BuildLayout()
 	WidgetTree->RootWidget = Root;
 
 	TopBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TopBar"));
-	TopBar->SetBrushColor(Ink);
+	TopBar->SetBrushColor(HudInk);
 	TopBar->SetPadding(FMargin(18.f, 8.f));
 	UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopBar);
 	TopSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 0.f));
@@ -123,23 +123,23 @@ void USkirmishHUD::BuildLayout()
 	TopBar->AddChild(TopRow);
 
 	UVerticalBox* TitleBlock = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TitleBlock"));
-	UTextBlock* Title = MakeText(TEXT("Title"), 16, Cream, true);
+	UTextBlock* Title = MakeText(TEXT("Title"), 16, HudCream, true);
 	Title->SetText(FText::FromString(TEXT("HOLD THE LINE")));
 	TitleBlock->AddChildToVerticalBox(Title);
-	UTextBlock* Subtitle = MakeText(TEXT("Subtitle"), 10, Brass, false);
+	UTextBlock* Subtitle = MakeText(TEXT("Subtitle"), 10, HudBrass, false);
 	Subtitle->SetText(FText::FromString(TEXT("Massachusetts Fields")));
 	TitleBlock->AddChildToVerticalBox(Subtitle);
 	UHorizontalBoxSlot* TitleSlot = TopRow->AddChildToHorizontalBox(TitleBlock);
 	TitleSlot->SetVerticalAlignment(VAlign_Center);
 	TitleSlot->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f));
 
-	JoinCodeText = MakeText(TEXT("JoinCodeText"), 13, Brass, true);
+	JoinCodeText = MakeText(TEXT("JoinCodeText"), 13, HudBrass, true);
 	JoinCodeText->SetVisibility(ESlateVisibility::Collapsed);
 	UHorizontalBoxSlot* JoinSlot = TopRow->AddChildToHorizontalBox(JoinCodeText);
 	JoinSlot->SetVerticalAlignment(VAlign_Center);
 	JoinSlot->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f));
 
-	TreatyText = MakeText(TEXT("TreatyText"), 13, Brass, true);
+	TreatyText = MakeText(TEXT("TreatyText"), 13, HudBrass, true);
 	TreatyText->SetVisibility(ESlateVisibility::Collapsed);
 	UHorizontalBoxSlot* TreatySlot = TopRow->AddChildToHorizontalBox(TreatyText);
 	TreatySlot->SetVerticalAlignment(VAlign_Center);
@@ -159,10 +159,10 @@ void USkirmishHUD::BuildLayout()
 	AddChip(MakeChip(TEXT("FoodChip"), TEXT("FOOD"), FoodColor, FoodText));
 	AddChip(MakeChip(TEXT("PowderChip"), TEXT("POWDER"), PowderColor, PowderText));
 	AddChip(MakeChip(TEXT("SoldierChip"), TEXT("SOLDIERS"), SoldierColor, SoldierText));
-	AddChip(MakeChip(TEXT("TownChip"), TEXT("TOWNS"), Brass, TownText));
+	AddChip(MakeChip(TEXT("TownChip"), TEXT("TOWNS"), HudBrass, TownText));
 
 	BottomBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BottomBar"));
-	BottomBar->SetBrushColor(Ink);
+	BottomBar->SetBrushColor(HudInk);
 	BottomBar->SetPadding(FMargin(16.f, 10.f));
 	UCanvasPanelSlot* BottomSlot = Root->AddChildToCanvas(BottomBar);
 	BottomSlot->SetAnchors(FAnchors(0.f, 1.f, 1.f, 1.f));
@@ -188,7 +188,7 @@ void USkirmishHUD::BuildLayout()
 		USizeBox* SquadSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 		SquadSize->SetWidthOverride(34.f);
 		SquadSize->SetHeightOverride(28.f);
-		UTextBlock* Label = MakeText(FString::Printf(TEXT("SquadLabel%d"), Index), 11, Mute, true);
+		UTextBlock* Label = MakeText(FString::Printf(TEXT("SquadLabel%d"), Index), 11, HudMute, true);
 		Label->SetText(FText::FromString(FString::FromInt(Index)));
 		Label->SetJustification(ETextJustify::Center);
 		Button->AddChild(Label);
@@ -216,7 +216,7 @@ void USkirmishHUD::BuildLayout()
 	PadSlot->SetVerticalAlignment(VAlign_Center);
 
 	UBorder* SelectionCard = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SelectionCard"));
-	SelectionCard->SetBrushColor(Panel);
+	SelectionCard->SetBrushColor(HudPanel);
 	SelectionCard->SetPadding(FMargin(12.f, 10.f));
 	USizeBox* SelectionSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SelectionSize"));
 	SelectionSize->SetWidthOverride(300.f);
@@ -228,7 +228,7 @@ void USkirmishHUD::BuildLayout()
 
 	UVerticalBox* SelectionColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SelectionColumn"));
 	SelectionCard->AddChild(SelectionColumn);
-	SelectionTitle = MakeText(TEXT("SelectionTitle"), 16, Cream, true);
+	SelectionTitle = MakeText(TEXT("SelectionTitle"), 16, HudCream, true);
 	SelectionTitle->SetText(FText::FromString(TEXT("No selection")));
 	SelectionColumn->AddChildToVerticalBox(SelectionTitle);
 	HealthBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("HealthBar"));
@@ -247,7 +247,7 @@ void USkirmishHUD::BuildLayout()
 	MoraleSize->AddChild(MoraleBar);
 	UVerticalBoxSlot* MoraleSlot = SelectionColumn->AddChildToVerticalBox(MoraleSize);
 	MoraleSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
-	SelectionDetail = MakeText(TEXT("SelectionDetail"), 11, Mute, false);
+	SelectionDetail = MakeText(TEXT("SelectionDetail"), 11, HudMute, false);
 	SelectionDetail->SetAutoWrapText(true);
 	SelectionColumn->AddChildToVerticalBox(SelectionDetail);
 
@@ -266,7 +266,7 @@ void USkirmishHUD::BuildLayout()
 	ToastSlot->SetAlignment(FVector2D(0.5f, 1.f));
 	ToastSlot->SetOffsets(FMargin(0.f, -64.f, 0.f, 0.f));
 	ToastSlot->SetAutoSize(true);
-	StatusText = MakeText(TEXT("StatusText"), 12, Cream, false);
+	StatusText = MakeText(TEXT("StatusText"), 12, HudCream, false);
 	StatusToast->AddChild(StatusText);
 
 	ResultBanner = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ResultBanner"));
@@ -278,10 +278,10 @@ void USkirmishHUD::BuildLayout()
 	ResultSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 	ResultSlot->SetAutoSize(true);
 	UVerticalBox* ResultColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ResultColumn"));
-	ResultText = MakeText(TEXT("ResultText"), 28, Brass, true);
+	ResultText = MakeText(TEXT("ResultText"), 28, HudBrass, true);
 	ResultText->SetJustification(ETextJustify::Center);
 	ResultColumn->AddChildToVerticalBox(ResultText);
-	ResultSubtitle = MakeText(TEXT("ResultSubtitle"), 14, Cream, false);
+	ResultSubtitle = MakeText(TEXT("ResultSubtitle"), 14, HudCream, false);
 	ResultSubtitle->SetJustification(ETextJustify::Center);
 	UVerticalBoxSlot* ResultSubSlot = ResultColumn->AddChildToVerticalBox(ResultSubtitle);
 	ResultSubSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 14.f));
@@ -300,11 +300,11 @@ void USkirmishHUD::BuildLayout()
 	PauseSlot->SetAutoSize(true);
 	UVerticalBox* PauseColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PauseColumn"));
 	PauseMainBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PauseMainBox"));
-	UTextBlock* PauseTitle = MakeText(TEXT("PauseTitle"), 26, Brass, true);
+	UTextBlock* PauseTitle = MakeText(TEXT("PauseTitle"), 26, HudBrass, true);
 	PauseTitle->SetText(FText::FromString(TEXT("Paused")));
 	PauseTitle->SetJustification(ETextJustify::Center);
 	PauseMainBox->AddChildToVerticalBox(PauseTitle);
-	PauseHint = MakeText(TEXT("PauseHint"), 13, Cream, false);
+	PauseHint = MakeText(TEXT("PauseHint"), 13, HudCream, false);
 	PauseHint->SetText(FText::FromString(TEXT("Esc resumes the match.")));
 	PauseHint->SetJustification(ETextJustify::Center);
 	UVerticalBoxSlot* PauseHintSlot = PauseMainBox->AddChildToVerticalBox(PauseHint);
@@ -328,11 +328,11 @@ void USkirmishHUD::BuildLayout()
 
 	PauseSettingsBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PauseSettingsBox"));
 	PauseSettingsBox->SetVisibility(ESlateVisibility::Collapsed);
-	UTextBlock* SettingsTitle = MakeText(TEXT("PauseSettingsTitle"), 24, Brass, true);
+	UTextBlock* SettingsTitle = MakeText(TEXT("PauseSettingsTitle"), 24, HudBrass, true);
 	SettingsTitle->SetText(FText::FromString(TEXT("Settings")));
 	SettingsTitle->SetJustification(ETextJustify::Center);
 	PauseSettingsBox->AddChildToVerticalBox(SettingsTitle);
-	UTextBlock* SettingsHint = MakeText(TEXT("PauseSettingsHint"), 12, Cream, false);
+	UTextBlock* SettingsHint = MakeText(TEXT("PauseSettingsHint"), 12, HudCream, false);
 	SettingsHint->SetText(FText::FromString(TEXT("Master, Effects, and UI are saved. Music follows Master and UI.")));
 	SettingsHint->SetJustification(ETextJustify::Center);
 	UVerticalBoxSlot* SettingsHintSlot = PauseSettingsBox->AddChildToVerticalBox(SettingsHint);
@@ -351,11 +351,11 @@ void USkirmishHUD::BuildLayout()
 
 	PauseFeedbackBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PauseFeedbackBox"));
 	PauseFeedbackBox->SetVisibility(ESlateVisibility::Collapsed);
-	UTextBlock* FeedbackTitle = MakeText(TEXT("PauseFeedbackTitle"), 24, Brass, true);
+	UTextBlock* FeedbackTitle = MakeText(TEXT("PauseFeedbackTitle"), 24, HudBrass, true);
 	FeedbackTitle->SetText(FText::FromString(TEXT("Feedback")));
 	FeedbackTitle->SetJustification(ETextJustify::Center);
 	PauseFeedbackBox->AddChildToVerticalBox(FeedbackTitle);
-	UTextBlock* FeedbackHint = MakeText(TEXT("PauseFeedbackHint"), 12, Cream, false);
+	UTextBlock* FeedbackHint = MakeText(TEXT("PauseFeedbackHint"), 12, HudCream, false);
 	FeedbackHint->SetText(FText::FromString(TEXT("Tell us what needs changed. Notes are saved on this PC.")));
 	FeedbackHint->SetJustification(ETextJustify::Center);
 	UVerticalBoxSlot* FeedbackHintSlot = PauseFeedbackBox->AddChildToVerticalBox(FeedbackHint);
@@ -367,7 +367,7 @@ void USkirmishHUD::BuildLayout()
 	FeedbackSize->SetMinDesiredHeight(140.f);
 	FeedbackSize->AddChild(FeedbackBox);
 	PauseFeedbackBox->AddChildToVerticalBox(FeedbackSize);
-	FeedbackStatusText = MakeText(TEXT("FeedbackStatusText"), 12, Brass, false);
+	FeedbackStatusText = MakeText(TEXT("FeedbackStatusText"), 12, HudBrass, false);
 	FeedbackStatusText->SetJustification(ETextJustify::Center);
 	UVerticalBoxSlot* FeedbackStatusSlot = PauseFeedbackBox->AddChildToVerticalBox(FeedbackStatusText);
 	FeedbackStatusSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 8.f));
@@ -385,7 +385,7 @@ void USkirmishHUD::BuildLayout()
 USlider* USkirmishHUD::MakeVolumeSlider(const FString& Name, UVerticalBox* Parent, TObjectPtr<UTextBlock>& OutValue)
 {
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	UTextBlock* Label = MakeText(Name + TEXT("Label"), 13, Cream, true);
+	UTextBlock* Label = MakeText(Name + TEXT("Label"), 13, HudCream, true);
 	Label->SetText(FText::FromString(Name));
 	UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(Label);
 	LabelSlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
@@ -404,7 +404,7 @@ USlider* USkirmishHUD::MakeVolumeSlider(const FString& Name, UVerticalBox* Paren
 	UHorizontalBoxSlot* SliderSlot = Row->AddChildToHorizontalBox(SliderSize);
 	SliderSlot->SetVerticalAlignment(VAlign_Center);
 
-	OutValue = MakeText(Name + TEXT("Value"), 12, Brass, false);
+	OutValue = MakeText(Name + TEXT("Value"), 12, HudBrass, false);
 	OutValue->SetText(FText::FromString(TEXT("80%")));
 	UHorizontalBoxSlot* ValueSlot = Row->AddChildToHorizontalBox(OutValue);
 	ValueSlot->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
@@ -424,12 +424,12 @@ UButton* USkirmishHUD::MakeCommandButton(const FString& Title, const FString& Co
 	StyleButton(Button, FLinearColor(0.14f, 0.16f, 0.20f, 1.f), FLinearColor(0.22f, 0.26f, 0.34f, 1.f), FLinearColor(0.16f, 0.28f, 0.46f, 1.f));
 
 	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	UTextBlock* TitleText = MakeText(Title + TEXT("Title"), 12, Cream, true);
+	UTextBlock* TitleText = MakeText(Title + TEXT("Title"), 12, HudCream, true);
 	TitleText->SetText(FText::FromString(Title));
 	Column->AddChildToVerticalBox(TitleText);
 	if (!Cost.IsEmpty())
 	{
-		UTextBlock* CostText = MakeText(Title + TEXT("Cost"), 10, Brass, false);
+		UTextBlock* CostText = MakeText(Title + TEXT("Cost"), 10, HudBrass, false);
 		CostText->SetText(FText::FromString(Cost));
 		Column->AddChildToVerticalBox(CostText);
 	}
@@ -451,7 +451,7 @@ UButton* USkirmishHUD::MakeBannerButton(const FString& Title)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	StyleButton(Button, FLinearColor(0.14f, 0.16f, 0.20f, 1.f), FLinearColor(0.22f, 0.26f, 0.34f, 1.f), FLinearColor(0.16f, 0.28f, 0.46f, 1.f));
 
-	UTextBlock* TitleText = MakeText(Title + TEXT("BannerTitle"), 14, Cream, true);
+	UTextBlock* TitleText = MakeText(Title + TEXT("BannerTitle"), 14, HudCream, true);
 	TitleText->SetText(FText::FromString(Title));
 	TitleText->SetJustification(ETextJustify::Center);
 	Button->AddChild(TitleText);
@@ -472,12 +472,12 @@ UButton* USkirmishHUD::MakePadButton(const FString& Title, const FString& Hint)
 	StyleButton(Button, FLinearColor(0.14f, 0.16f, 0.20f, 1.f), FLinearColor(0.22f, 0.26f, 0.34f, 1.f), FLinearColor(0.16f, 0.28f, 0.46f, 1.f));
 
 	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	UTextBlock* TitleText = MakeText(Title + TEXT("PadTitle"), 11, Cream, true);
+	UTextBlock* TitleText = MakeText(Title + TEXT("PadTitle"), 11, HudCream, true);
 	TitleText->SetText(FText::FromString(Title));
 	Column->AddChildToVerticalBox(TitleText);
 	if (!Hint.IsEmpty())
 	{
-		UTextBlock* HintText = MakeText(Title + TEXT("PadHint"), 9, Brass, false);
+		UTextBlock* HintText = MakeText(Title + TEXT("PadHint"), 9, HudBrass, false);
 		HintText->SetText(FText::FromString(Hint));
 		Column->AddChildToVerticalBox(HintText);
 	}
@@ -966,7 +966,7 @@ void USkirmishHUD::RefreshSquadButtons()
 			SquadLabels[Index]->SetText(FText::FromString(Count > 0
 				? FString::Printf(TEXT("%d  %d"), Index, Count)
 				: FString::FromInt(Index)));
-			SquadLabels[Index]->SetColorAndOpacity(FSlateColor(Count > 0 ? Cream : Mute));
+			SquadLabels[Index]->SetColorAndOpacity(FSlateColor(Count > 0 ? HudCream : HudMute));
 		}
 	}
 }

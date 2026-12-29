@@ -1152,7 +1152,7 @@ namespace
 		return Building && FVector::Dist2D(Building->GetActorLocation(), Goal) <= Accept + 60.f;
 	}
 
-	FVector2D Rotate2D(const FVector2D& Value, float YawDegrees)
+	FVector2D UnitRotate2D(const FVector2D& Value, float YawDegrees)
 	{
 		const float Rad = FMath::DegreesToRadians(YawDegrees);
 		const float CosYaw = FMath::Cos(Rad);
@@ -1162,8 +1162,8 @@ namespace
 
 	bool SegmentHitsOrientedBox2D(const FVector2D& Start, const FVector2D& End, const FVector& Center, const FVector& Extent, float YawDegrees, float Clearance)
 	{
-		const FVector2D LocalStart = Rotate2D(Start - FVector2D(Center.X, Center.Y), -YawDegrees);
-		const FVector2D LocalEnd = Rotate2D(End - FVector2D(Center.X, Center.Y), -YawDegrees);
+		const FVector2D LocalStart = UnitRotate2D(Start - FVector2D(Center.X, Center.Y), -YawDegrees);
+		const FVector2D LocalEnd = UnitRotate2D(End - FVector2D(Center.X, Center.Y), -YawDegrees);
 		const FVector2D Min(-(Extent.X + Clearance), -(Extent.Y + Clearance));
 		const FVector2D Max(Extent.X + Clearance, Extent.Y + Clearance);
 		return SegmentHitsAabb2D(LocalStart, LocalEnd, Min, Max);
@@ -1171,7 +1171,7 @@ namespace
 
 	bool PointInOrientedBox2D(const FVector2D& Point, const FVector& Center, const FVector& Extent, float YawDegrees, float Clearance)
 	{
-		const FVector2D Local = Rotate2D(Point - FVector2D(Center.X, Center.Y), -YawDegrees);
+		const FVector2D Local = UnitRotate2D(Point - FVector2D(Center.X, Center.Y), -YawDegrees);
 		return FMath::Abs(Local.X) <= Extent.X + Clearance && FMath::Abs(Local.Y) <= Extent.Y + Clearance;
 	}
 
@@ -1190,7 +1190,7 @@ namespace
 		return SegmentHitsOrientedBox2D(Start, End, Center, Footprint, YawDegrees, CoreClearance);
 	}
 
-	bool OverlapsOrientedBox2D(const FVector& Location, const FVector& Center, const FVector& Extent, float YawDegrees, float Clearance)
+	bool UnitOverlapsOrientedBox2D(const FVector& Location, const FVector& Center, const FVector& Extent, float YawDegrees, float Clearance)
 	{
 		return PointInOrientedBox2D(FVector2D(Location.X, Location.Y), Center, Extent, YawDegrees, Clearance);
 	}
@@ -1204,7 +1204,7 @@ namespace
 		for (int32 i = 0; i < TownCenters.Num(); ++i)
 		{
 			const float Yaw = TownYaws.IsValidIndex(i) ? TownYaws[i] : 0.f;
-			if (OverlapsOrientedBox2D(Location, TownCenters[i], TownExtents[i], Yaw, TownClearance))
+			if (UnitOverlapsOrientedBox2D(Location, TownCenters[i], TownExtents[i], Yaw, TownClearance))
 			{
 				return true;
 			}
@@ -1223,7 +1223,7 @@ namespace
 		};
 		for (const FVector2D& Local : LocalCorners)
 		{
-			const FVector2D World = Rotate2D(Local, YawDegrees);
+			const FVector2D World = UnitRotate2D(Local, YawDegrees);
 			OutCorners.Add(FVector(Center.X + World.X, Center.Y + World.Y, Z));
 		}
 
@@ -1235,7 +1235,7 @@ namespace
 		};
 		for (const FVector2D& Local : LocalMids)
 		{
-			const FVector2D World = Rotate2D(Local, YawDegrees);
+			const FVector2D World = UnitRotate2D(Local, YawDegrees);
 			OutCorners.Add(FVector(Center.X + World.X, Center.Y + World.Y, Z));
 		}
 	}
@@ -1292,7 +1292,7 @@ bool AUnitCharacter::OverlapsBlockingBuilding(const FVector& Location, const FVe
 				continue;
 			}
 
-			if (OverlapsOrientedBox2D(Location, Building->GetActorLocation(), Building->GetFootprintExtent(), Building->GetActorRotation().Yaw, BuildingClearance))
+			if (UnitOverlapsOrientedBox2D(Location, Building->GetActorLocation(), Building->GetFootprintExtent(), Building->GetActorRotation().Yaw, BuildingClearance))
 			{
 				return true;
 			}
@@ -1306,7 +1306,7 @@ bool AUnitCharacter::OverlapsBlockingBuilding(const FVector& Location, const FVe
 	for (int32 i = 0; i < TownCenters.Num(); ++i)
 	{
 		const float Yaw = TownYaws.IsValidIndex(i) ? TownYaws[i] : 0.f;
-		if (OverlapsOrientedBox2D(Location, TownCenters[i], TownExtents[i], Yaw, TownClearance))
+		if (UnitOverlapsOrientedBox2D(Location, TownCenters[i], TownExtents[i], Yaw, TownClearance))
 		{
 			return true;
 		}
