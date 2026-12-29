@@ -71,10 +71,12 @@ public:
 	float GetSickness() const { return Sickness; }
 	bool IsRouting() const { return bRouting; }
 	bool IsSick() const { return Sickness >= 35.f; }
+	bool IsFullySick() const { return Sickness >= 100.f; }
 	const FUnitStats& GetStats() const { return Stats; }
 	void AdjustMorale(float Delta);
 	void AdjustSickness(float Delta);
 	void TreatAtMedicalTent(float DeltaSeconds);
+	bool IsTreatyBlockingCombat() const;
 
 	void SetSelected(bool bSelectedIn);
 	void IssueMove(const FVector& Destination, bool bAttackMove, bool bQueue = false);
@@ -265,6 +267,8 @@ protected:
 	void FinishPermanentDeath();
 	void LeaveUnclaimedGrave();
 	void UpdateMoraleAndSickness(float DeltaSeconds);
+	void ApplyFullSicknessPenalty();
+	float GetReloadDuration(float MinimumReload = 0.f) const;
 	void ShockNearbyMorale();
 	void ApplyMoraleSupportVisual();
 	void UpdateSupportSound(float DeltaSeconds);

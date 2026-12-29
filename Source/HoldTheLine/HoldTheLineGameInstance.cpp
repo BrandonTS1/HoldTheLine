@@ -79,6 +79,12 @@ void UHoldTheLineGameInstance::SetEffectsVolume(float Volume)
 	SaveSettings();
 }
 
+void UHoldTheLineGameInstance::SetTreatyTimeSeconds(float Seconds)
+{
+	TreatyTimeSeconds = FMath::Clamp(Seconds, 0.f, 600.f);
+	SaveSettings();
+}
+
 void UHoldTheLineGameInstance::SetUIVolume(float Volume)
 {
 	UIVolume = FMath::Clamp(Volume, 0.f, 1.f);
@@ -143,6 +149,8 @@ void UHoldTheLineGameInstance::LoadSettings()
 	int32 Diff = static_cast<int32>(Difficulty);
 	GConfig->GetInt(TEXT("HoldTheLine.Match"), TEXT("Difficulty"), Diff, GGameUserSettingsIni);
 	Difficulty = static_cast<EAIDifficulty>(FMath::Clamp(Diff, 0, 2));
+	GConfig->GetFloat(TEXT("HoldTheLine.Match"), TEXT("TreatyTimeSeconds"), TreatyTimeSeconds, GGameUserSettingsIni);
+	TreatyTimeSeconds = FMath::Clamp(TreatyTimeSeconds, 0.f, 600.f);
 
 	GConfig->GetFloat(TEXT("HoldTheLine.Audio"), TEXT("MasterVolume"), MasterVolume, GGameUserSettingsIni);
 	GConfig->GetFloat(TEXT("HoldTheLine.Audio"), TEXT("EffectsVolume"), EffectsVolume, GGameUserSettingsIni);
@@ -165,6 +173,7 @@ void UHoldTheLineGameInstance::SaveSettings() const
 		GConfig->SetString(TEXT("HoldTheLine.Bindings"), *ConfigKey, *GetBoundKey(Action).ToString(), GGameUserSettingsIni);
 	}
 	GConfig->SetInt(TEXT("HoldTheLine.Match"), TEXT("Difficulty"), static_cast<int32>(Difficulty), GGameUserSettingsIni);
+	GConfig->SetFloat(TEXT("HoldTheLine.Match"), TEXT("TreatyTimeSeconds"), TreatyTimeSeconds, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("HoldTheLine.Audio"), TEXT("MasterVolume"), MasterVolume, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("HoldTheLine.Audio"), TEXT("EffectsVolume"), EffectsVolume, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("HoldTheLine.Audio"), TEXT("UIVolume"), UIVolume, GGameUserSettingsIni);
@@ -246,7 +255,7 @@ void UHoldTheLineGameInstance::StartListenHost(bool bLan)
 			RelayStatus = TEXT("Creating internet room...");
 		}
 	}
-	const FString Options = TEXT("listen?Port=7777?game=/Script/HoldTheLine.HoldTheLineGameMode?Mode=Multiplayer");
+	const FString Options = FString::Printf(TEXT("listen?Port=7777?game=/Script/HoldTheLine.HoldTheLineGameMode?Mode=Multiplayer?Treaty=%.0f"), TreatyTimeSeconds);
 	UGameplayStatics::OpenLevel(this, FName(*SelectedMap), true, Options);
 }
 

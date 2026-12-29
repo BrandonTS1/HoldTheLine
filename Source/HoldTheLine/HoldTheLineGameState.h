@@ -54,6 +54,9 @@ public:
 	void GetTownIncomePerTick(EFaction Faction, int32& OutFood, int32& OutPowder) const;
 	void SetMatchPaused(bool bPaused);
 	bool IsMatchPaused() const { return bMatchPaused; }
+	void StartTreaty(float Seconds);
+	bool IsTreatyActive() const { return TreatyRemaining > 0.f; }
+	float GetTreatyRemaining() const { return TreatyRemaining; }
 
 	const TArray<TObjectPtr<ABuildingActor>>& GetBuildings() const { return Buildings; }
 	const TArray<TObjectPtr<AUnitCharacter>>& GetUnits() const { return Units; }
@@ -110,6 +113,9 @@ protected:
 
 	UPROPERTY(Replicated)
 	bool bMatchPaused = false;
+
+	UPROPERTY(Replicated)
+	float TreatyRemaining = 0.f;
 
 	UPROPERTY(Replicated)
 	bool bContinentalGuerrillaWarfare = false;

@@ -20,9 +20,15 @@
 #include "Components/WrapBoxSlot.h"
 #include "Components/Spacer.h"
 #include "Components/Slider.h"
+#include "Components/MultiLineEditableTextBox.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 #include "HoldTheLineAudio.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/DateTime.h"
+#include "HAL/FileManager.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 
 namespace
 {
@@ -132,6 +138,12 @@ void USkirmishHUD::BuildLayout()
 	UHorizontalBoxSlot* JoinSlot = TopRow->AddChildToHorizontalBox(JoinCodeText);
 	JoinSlot->SetVerticalAlignment(VAlign_Center);
 	JoinSlot->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f));
+
+	TreatyText = MakeText(TEXT("TreatyText"), 13, Brass, true);
+	TreatyText->SetVisibility(ESlateVisibility::Collapsed);
+	UHorizontalBoxSlot* TreatySlot = TopRow->AddChildToHorizontalBox(TreatyText);
+	TreatySlot->SetVerticalAlignment(VAlign_Center);
+	TreatySlot->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f));
 
 	USpacer* TopSpacer = WidgetTree->ConstructWidget<USpacer>(USpacer::StaticClass(), TEXT("TopSpacer"));
 	UHorizontalBoxSlot* SpacerSlot = TopRow->AddChildToHorizontalBox(TopSpacer);
@@ -304,6 +316,10 @@ void USkirmishHUD::BuildLayout()
 	SettingsButton->OnClicked.AddDynamic(this, &USkirmishHUD::OnPauseSettings);
 	UVerticalBoxSlot* SettingsSlot = PauseMainBox->AddChildToVerticalBox(SettingsButton);
 	SettingsSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+	UButton* FeedbackButton = MakeBannerButton(TEXT("Feedback"));
+	FeedbackButton->OnClicked.AddDynamic(this, &USkirmishHUD::OnPauseFeedback);
+	UVerticalBoxSlot* FeedbackSlot = PauseMainBox->AddChildToVerticalBox(FeedbackButton);
+	FeedbackSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 	UButton* PauseReturn = MakeBannerButton(TEXT("Return to Menu"));
 	PauseReturn->OnClicked.AddDynamic(this, &USkirmishHUD::OnPauseReturnToMenu);
 	UVerticalBoxSlot* PauseReturnSlot = PauseMainBox->AddChildToVerticalBox(PauseReturn);
@@ -332,6 +348,37 @@ void USkirmishHUD::BuildLayout()
 	UVerticalBoxSlot* SettingsBackSlot = PauseSettingsBox->AddChildToVerticalBox(SettingsBack);
 	SettingsBackSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
 	PauseColumn->AddChildToVerticalBox(PauseSettingsBox);
+
+	PauseFeedbackBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PauseFeedbackBox"));
+	PauseFeedbackBox->SetVisibility(ESlateVisibility::Collapsed);
+	UTextBlock* FeedbackTitle = MakeText(TEXT("PauseFeedbackTitle"), 24, Brass, true);
+	FeedbackTitle->SetText(FText::FromString(TEXT("Feedback")));
+	FeedbackTitle->SetJustification(ETextJustify::Center);
+	PauseFeedbackBox->AddChildToVerticalBox(FeedbackTitle);
+	UTextBlock* FeedbackHint = MakeText(TEXT("PauseFeedbackHint"), 12, Cream, false);
+	FeedbackHint->SetText(FText::FromString(TEXT("Tell us what needs changed. Notes are saved on this PC.")));
+	FeedbackHint->SetJustification(ETextJustify::Center);
+	UVerticalBoxSlot* FeedbackHintSlot = PauseFeedbackBox->AddChildToVerticalBox(FeedbackHint);
+	FeedbackHintSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 10.f));
+	FeedbackBox = WidgetTree->ConstructWidget<UMultiLineEditableTextBox>(UMultiLineEditableTextBox::StaticClass(), TEXT("FeedbackBox"));
+	FeedbackBox->SetHintText(FText::FromString(TEXT("What should change?")));
+	USizeBox* FeedbackSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	FeedbackSize->SetMinDesiredWidth(360.f);
+	FeedbackSize->SetMinDesiredHeight(140.f);
+	FeedbackSize->AddChild(FeedbackBox);
+	PauseFeedbackBox->AddChildToVerticalBox(FeedbackSize);
+	FeedbackStatusText = MakeText(TEXT("FeedbackStatusText"), 12, Brass, false);
+	FeedbackStatusText->SetJustification(ETextJustify::Center);
+	UVerticalBoxSlot* FeedbackStatusSlot = PauseFeedbackBox->AddChildToVerticalBox(FeedbackStatusText);
+	FeedbackStatusSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 8.f));
+	UButton* FeedbackSend = MakeBannerButton(TEXT("Send"));
+	FeedbackSend->OnClicked.AddDynamic(this, &USkirmishHUD::OnPauseFeedbackSend);
+	PauseFeedbackBox->AddChildToVerticalBox(FeedbackSend);
+	UButton* FeedbackBack = MakeBannerButton(TEXT("Back"));
+	FeedbackBack->OnClicked.AddDynamic(this, &USkirmishHUD::OnPauseFeedbackBack);
+	UVerticalBoxSlot* FeedbackBackSlot = PauseFeedbackBox->AddChildToVerticalBox(FeedbackBack);
+	FeedbackBackSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+	PauseColumn->AddChildToVerticalBox(PauseFeedbackBox);
 	PauseBanner->AddChild(PauseColumn);
 }
 
@@ -632,7 +679,11 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (Units[0]->GetSickness() >= 8.f)
 		{
 			Detail += FString::Printf(TEXT("    Sick %.0f"), Units[0]->GetSickness());
-			if (Units[0]->IsSick())
+			if (Units[0]->IsFullySick())
+			{
+				Detail += TEXT("  Half health, slow reload. Needs a tent");
+			}
+			else if (Units[0]->IsSick())
 			{
 				Detail += TEXT("  Needs a tent");
 			}
@@ -834,6 +885,17 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 	}
 
+	if (TreatyText)
+	{
+		const bool bShowTreaty = GS->IsTreatyActive();
+		TreatyText->SetVisibility(bShowTreaty ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bShowTreaty)
+		{
+			const int32 Total = FMath::Max(0, FMath::CeilToInt(GS->GetTreatyRemaining()));
+			TreatyText->SetText(FText::FromString(FString::Printf(TEXT("TREATY  %d:%02d  no attacks or captures"), Total / 60, Total % 60)));
+		}
+	}
+
 	if (ResultText && ResultBanner)
 	{
 		const bool bContinentalWin = GS->GetMatchResult() == EMatchResult::ContinentalVictory;
@@ -873,12 +935,13 @@ void USkirmishHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (bShowPause && !bPauseWasVisible)
 		{
 			UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::Pause);
-			ShowPauseSettings(false);
+			ShowPauseMain();
 			RefreshPauseSettings();
 		}
 		if (!bShowPause)
 		{
 			bPauseSettingsOpen = false;
+			bPauseFeedbackOpen = false;
 		}
 		bPauseWasVisible = bShowPause;
 	}
@@ -1087,16 +1150,71 @@ void USkirmishHUD::PlayUIClick()
 	UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick);
 }
 
-void USkirmishHUD::ShowPauseSettings(bool bShow)
+void USkirmishHUD::ShowPauseMain()
 {
-	bPauseSettingsOpen = bShow;
+	bPauseSettingsOpen = false;
+	bPauseFeedbackOpen = false;
 	if (PauseMainBox)
 	{
-		PauseMainBox->SetVisibility(bShow ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		PauseMainBox->SetVisibility(ESlateVisibility::Visible);
 	}
 	if (PauseSettingsBox)
 	{
-		PauseSettingsBox->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		PauseSettingsBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (PauseFeedbackBox)
+	{
+		PauseFeedbackBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void USkirmishHUD::ShowPauseSettings(bool bShow)
+{
+	if (!bShow)
+	{
+		ShowPauseMain();
+		return;
+	}
+	bPauseSettingsOpen = true;
+	bPauseFeedbackOpen = false;
+	if (PauseMainBox)
+	{
+		PauseMainBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (PauseSettingsBox)
+	{
+		PauseSettingsBox->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (PauseFeedbackBox)
+	{
+		PauseFeedbackBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void USkirmishHUD::ShowPauseFeedback(bool bShow)
+{
+	if (!bShow)
+	{
+		ShowPauseMain();
+		return;
+	}
+	bPauseSettingsOpen = false;
+	bPauseFeedbackOpen = true;
+	if (PauseMainBox)
+	{
+		PauseMainBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (PauseSettingsBox)
+	{
+		PauseSettingsBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (PauseFeedbackBox)
+	{
+		PauseFeedbackBox->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (FeedbackStatusText)
+	{
+		FeedbackStatusText->SetText(FText::GetEmpty());
 	}
 }
 
@@ -1252,6 +1370,94 @@ void USkirmishHUD::OnPauseSettingsBack()
 {
 	PlayUIClick();
 	ShowPauseSettings(false);
+}
+
+void USkirmishHUD::OnPauseFeedback()
+{
+	PlayUIClick();
+	ShowPauseFeedback(true);
+}
+
+void USkirmishHUD::OnPauseFeedbackBack()
+{
+	PlayUIClick();
+	ShowPauseFeedback(false);
+}
+
+bool USkirmishHUD::SaveTesterFeedback(const FString& FeedbackText, FString& OutPath) const
+{
+	const FString Directory = FPaths::ProjectSavedDir() / TEXT("Feedback");
+	IFileManager::Get().MakeDirectory(*Directory, true);
+
+	const FDateTime Now = FDateTime::Now();
+	const FString Stamp = Now.ToString(TEXT("%Y%m%d_%H%M%S"));
+	OutPath = Directory / FString::Printf(TEXT("Feedback_%s.txt"), *Stamp);
+
+	FString MapName = TEXT("Unknown");
+	FString ModeName = TEXT("Unknown");
+	if (const UWorld* World = GetWorld())
+	{
+		MapName = World->GetMapName();
+		MapName.RemoveFromStart(World->StreamingLevelsPrefix);
+		if (const AHoldTheLineGameState* GS = World->GetGameState<AHoldTheLineGameState>())
+		{
+			ModeName = GS->MatchMode == EMatchMode::Multiplayer ? TEXT("Multiplayer") : TEXT("Skirmish");
+		}
+		else if (const UHoldTheLineGameInstance* Session = Cast<UHoldTheLineGameInstance>(World->GetGameInstance()))
+		{
+			ModeName = Session->GetMatchMode() == EMatchMode::Multiplayer ? TEXT("Multiplayer") : TEXT("Skirmish");
+		}
+	}
+
+	const FString Body = FString::Printf(
+		TEXT("Hold the Line tester feedback\nTimestamp: %s\nMap: %s\nMatch mode: %s\n---\n%s\n"),
+		*Now.ToString(),
+		*MapName,
+		*ModeName,
+		*FeedbackText);
+
+	if (!FFileHelper::SaveStringToFile(Body, *OutPath))
+	{
+		return false;
+	}
+
+	const FString FeedbackLogPath = Directory / TEXT("feedback_log.txt");
+	FFileHelper::SaveStringToFile(Body + TEXT("\n"), *FeedbackLogPath, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append);
+	return true;
+}
+
+void USkirmishHUD::OnPauseFeedbackSend()
+{
+	PlayUIClick();
+	if (!FeedbackBox)
+	{
+		return;
+	}
+
+	FString Note = FeedbackBox->GetText().ToString();
+	Note.TrimStartAndEndInline();
+	if (Note.IsEmpty())
+	{
+		if (FeedbackStatusText)
+		{
+			FeedbackStatusText->SetText(FText::FromString(TEXT("Write a note before sending.")));
+		}
+		return;
+	}
+
+	FString SavedPath;
+	if (SaveTesterFeedback(Note, SavedPath))
+	{
+		FeedbackBox->SetText(FText::GetEmpty());
+		if (FeedbackStatusText)
+		{
+			FeedbackStatusText->SetText(FText::FromString(TEXT("Saved locally under Saved/Feedback.")));
+		}
+	}
+	else if (FeedbackStatusText)
+	{
+		FeedbackStatusText->SetText(FText::FromString(TEXT("Could not save feedback.")));
+	}
 }
 
 void USkirmishHUD::OnMasterVolumeChanged(float Value)

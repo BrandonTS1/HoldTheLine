@@ -1991,9 +1991,26 @@ void AUnitCharacter::FaceActor(const AActor* Target)
 	}
 }
 
+float AUnitCharacter::GetReloadDuration(float MinimumReload) const
+{
+	float Reload = FMath::Max(Stats.ReloadTime, MinimumReload);
+	Reload *= FMath::Lerp(1.55f, 1.f, Morale / 100.f);
+	if (Sickness >= 100.f)
+	{
+		Reload *= 1.75f;
+	}
+	return Reload;
+}
+
+bool AUnitCharacter::IsTreatyBlockingCombat() const
+{
+	const AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr;
+	return GS && GS->IsTreatyActive();
+}
+
 bool AUnitCharacter::TryBeginMusketShot(AActor* Target)
 {
-	if (!Target || bDead || bRouting || IsNonCombatSupport() || ReloadRemaining > 0.f || CombatAnim == ECombatAnim::DrawShoot || CombatAnim == ECombatAnim::Reload)
+	if (!Target || bDead || bRouting || IsNonCombatSupport() || ReloadRemaining > 0.f || CombatAnim == ECombatAnim::DrawShoot || CombatAnim == ECombatAnim::Reload || IsTreatyBlockingCombat())
 	{
 		return false;
 	}
@@ -2008,14 +2025,14 @@ bool AUnitCharacter::TryBeginMusketShot(AActor* Target)
 		CombatAnimTime = 0.f;
 		CombatFireTime = 0.55f;
 		CombatClipLength = 1.7f;
-		ReloadRemaining = FMath::Max(Stats.ReloadTime, 1.7f) * FMath::Lerp(1.55f, 1.f, Morale / 100.f);
+		ReloadRemaining = GetReloadDuration(1.7f);
 		return true;
 	}
 
 	if (!bUsingImportedMesh || UnitType == EUnitType::Cavalry)
 	{
 		FinishMusketShot();
-		ReloadRemaining = Stats.ReloadTime * FMath::Lerp(1.55f, 1.f, Morale / 100.f);
+		ReloadRemaining = GetReloadDuration();
 		return true;
 	}
 
@@ -2043,7 +2060,7 @@ bool AUnitCharacter::TryBeginMusketShot(AActor* Target)
 	if (!DrawShoot)
 	{
 		FinishMusketShot();
-		ReloadRemaining = Stats.ReloadTime * FMath::Lerp(1.55f, 1.f, Morale / 100.f);
+		ReloadRemaining = GetReloadDuration();
 		return true;
 	}
 
@@ -2053,7 +2070,7 @@ bool AUnitCharacter::TryBeginMusketShot(AActor* Target)
 		CombatAnim = ECombatAnim::DrawShoot;
 		CombatFireTime = (DrawShoot->GetPlayLength() * 0.62f) / 1.85f;
 		PlayUnitAnimation(DrawShoot, false, 1.85f);
-		ReloadRemaining = FMath::Max(Stats.ReloadTime, DrawShoot->GetPlayLength() / 1.85f) * FMath::Lerp(1.55f, 1.f, Morale / 100.f);
+		ReloadRemaining = GetReloadDuration(DrawShoot->GetPlayLength() / 1.85f);
 	}
 	else
 	{
@@ -2061,7 +2078,7 @@ bool AUnitCharacter::TryBeginMusketShot(AActor* Target)
 		const float StartTime = DrawShoot->GetPlayLength() * 0.48f;
 		CombatFireTime = (DrawShoot->GetPlayLength() * 0.18f) / 1.7f;
 		PlayUnitAnimation(DrawShoot, false, 1.7f, StartTime);
-		ReloadRemaining = FMath::Max(Stats.ReloadTime, (DrawShoot->GetPlayLength() - StartTime) / 1.7f) * FMath::Lerp(1.55f, 1.f, Morale / 100.f);
+		ReloadRemaining = GetReloadDuration((DrawShoot->GetPlayLength() - StartTime) / 1.7f);
 		if (AimAnim)
 		{
 			// Keep the aim clip loaded so the hold pose is ready after the shot.
@@ -2286,7 +2303,7 @@ void AUnitCharacter::FinishMusketShot()
 	UHoldTheLineAudio::PlayCue(this, UnitType == EUnitType::Artillery ? EHoldTheLineSound::CannonFire : EHoldTheLineSound::MusketFire, GetMuzzleLocation(), FMath::FRandRange(0.94f, 1.06f));
 
 	AActor* Target = PendingShotTarget.Get();
-	if (!Target)
+	if (!Target || IsTreatyBlockingCombat())
 	{
 		return;
 	}
@@ -2613,6 +2630,10 @@ void AUnitCharacter::LeaveFormation()
 void AUnitCharacter::IssueFormationMove(const FVector& Slot, bool bAttackMove)
 {
 	if (bDead) return;
+	if (bAttackMove && IsTreatyBlockingCombat())
+	{
+		bAttackMove = false;
+	}
 	ClearQueuedOrders();
 	bHoldPosition = false;
 	CurrentOrder = bAttackMove ? EUnitOrder::AttackMove : EUnitOrder::Move;
@@ -2628,6 +2649,11 @@ void AUnitCharacter::IssueFormationMove(const FVector& Slot, bool bAttackMove)
 void AUnitCharacter::IssueFormationAttack(AActor* Target, const FVector& Slot)
 {
 	if (bDead || !Target) return;
+	if (IsTreatyBlockingCombat())
+	{
+		IssueFormationMove(Slot, false);
+		return;
+	}
 	CurrentOrder = EUnitOrder::Attack;
 	AttackTarget = Target;
 	MoveDestination = Slot;
@@ -2653,6 +2679,10 @@ void AUnitCharacter::IssueFormationHold(const FVector& Slot, const FVector& Faci
 void AUnitCharacter::IssueMove(const FVector& Destination, bool bAttackMove, bool bQueue)
 {
 	if (bDead) return;
+	if (bAttackMove && IsTreatyBlockingCombat())
+	{
+		bAttackMove = false;
+	}
 	if (bQueue && CurrentOrder != EUnitOrder::Idle && CurrentOrder != EUnitOrder::Hold)
 	{
 		FVector Queued = HoldTheLineTerrain::PushOutOfMovementObstacles(
@@ -2696,6 +2726,11 @@ void AUnitCharacter::IssueAttackUnit(AUnitCharacter* Target)
 		IssueMove(Target->GetActorLocation() + Away * 420.f, false);
 		return;
 	}
+	if (IsTreatyBlockingCombat())
+	{
+		IssueMove(Target->GetActorLocation(), false);
+		return;
+	}
 	LeaveFormation();
 	ClearQueuedOrders();
 	bHoldPosition = false;
@@ -2713,6 +2748,11 @@ void AUnitCharacter::IssueAttackBuilding(ABuildingActor* Target)
 	{
 		const FVector Away = (GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
 		IssueMove(Target->GetActorLocation() + Away * 420.f, false);
+		return;
+	}
+	if (IsTreatyBlockingCombat())
+	{
+		IssueMove(Target->GetActorLocation(), false);
 		return;
 	}
 	LeaveFormation();
@@ -2927,7 +2967,7 @@ void AUnitCharacter::StopOrder()
 
 bool AUnitCharacter::CanAutoEngage() const
 {
-	return !IsMoraleSupport() && Stance != EUnitStance::NoAttack;
+	return !IsMoraleSupport() && Stance != EUnitStance::NoAttack && !IsTreatyBlockingCombat();
 }
 
 bool AUnitCharacter::CanChase() const
@@ -3160,6 +3200,20 @@ void AUnitCharacter::AdjustMorale(float Delta)
 void AUnitCharacter::AdjustSickness(float Delta)
 {
 	Sickness = FMath::Clamp(Sickness + Delta, 0.f, 100.f);
+	ApplyFullSicknessPenalty();
+}
+
+void AUnitCharacter::ApplyFullSicknessPenalty()
+{
+	if (bDead || Sickness < 100.f)
+	{
+		return;
+	}
+	const float HalfHealth = MaxHealth * 0.5f;
+	if (Health > HalfHealth)
+	{
+		Health = HalfHealth;
+	}
 }
 
 void AUnitCharacter::TreatAtMedicalTent(float DeltaSeconds)
@@ -3279,7 +3333,7 @@ void AUnitCharacter::UpdateMoraleAndSickness(float DeltaSeconds)
 	if (NearbyBodies > 0)
 	{
 		MoraleDelta -= (3.4f + NearbyBodies * 1.1f) * DeltaSeconds;
-		Sickness = FMath::Clamp(Sickness + (2.2f + NearbyBodies * 0.8f) * DeltaSeconds, 0.f, 100.f);
+		Sickness = FMath::Clamp(Sickness + (0.22f + NearbyBodies * 0.08f) * DeltaSeconds, 0.f, 100.f);
 	}
 
 	for (AUnitCharacter* Other : GS->GetUnits())
@@ -3290,7 +3344,7 @@ void AUnitCharacter::UpdateMoraleAndSickness(float DeltaSeconds)
 		}
 		if (Other->GetSickness() >= 40.f && FVector::Dist2D(Other->GetActorLocation(), GetActorLocation()) <= 280.f)
 		{
-			Sickness = FMath::Clamp(Sickness + 1.4f * DeltaSeconds, 0.f, 100.f);
+			Sickness = FMath::Clamp(Sickness + 0.14f * DeltaSeconds, 0.f, 100.f);
 		}
 	}
 
@@ -3298,10 +3352,7 @@ void AUnitCharacter::UpdateMoraleAndSickness(float DeltaSeconds)
 	{
 		Sickness = FMath::Max(0.f, Sickness - 0.6f * DeltaSeconds);
 	}
-	if (Sickness >= 100.f)
-	{
-		ApplyDamageAmount(3.5f * DeltaSeconds);
-	}
+	ApplyFullSicknessPenalty();
 
 	Morale = FMath::Clamp(Morale + MoraleDelta, 0.f, 100.f);
 	const float RoutThreshold = bNearTrumpeter ? 8.f : 22.f;

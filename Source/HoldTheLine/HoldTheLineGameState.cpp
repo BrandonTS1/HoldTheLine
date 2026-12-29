@@ -59,6 +59,7 @@ void AHoldTheLineGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME(AHoldTheLineGameState, ReplicatedTownChallengers);
 	DOREPLIFETIME(AHoldTheLineGameState, ReplicatedTownProgress);
 	DOREPLIFETIME(AHoldTheLineGameState, bMatchPaused);
+	DOREPLIFETIME(AHoldTheLineGameState, TreatyRemaining);
 	DOREPLIFETIME(AHoldTheLineGameState, bContinentalGuerrillaWarfare);
 	DOREPLIFETIME(AHoldTheLineGameState, bBritishGuerrillaWarfare);
 }
@@ -105,6 +106,10 @@ void AHoldTheLineGameState::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (HasAuthority() && !bMatchPaused && MatchResult == EMatchResult::InProgress)
 	{
+		if (TreatyRemaining > 0.f)
+		{
+			TreatyRemaining = FMath::Max(0.f, TreatyRemaining - DeltaSeconds);
+		}
 		UpdateTownCapture(DeltaSeconds);
 		UpdateTownIncome(DeltaSeconds);
 		UpdateBattlefield(DeltaSeconds);
@@ -118,6 +123,11 @@ void AHoldTheLineGameState::Tick(float DeltaSeconds)
 void AHoldTheLineGameState::SetMatchPaused(bool bPaused)
 {
 	bMatchPaused = bPaused;
+}
+
+void AHoldTheLineGameState::StartTreaty(float Seconds)
+{
+	TreatyRemaining = FMath::Max(0.f, Seconds);
 }
 
 FResourceWallet& AHoldTheLineGameState::WalletFor(EFaction Faction)
@@ -596,6 +606,11 @@ void AHoldTheLineGameState::UpdateBattlefield(float DeltaSeconds)
 
 void AHoldTheLineGameState::UpdateTownCapture(float DeltaSeconds)
 {
+	if (IsTreatyActive())
+	{
+		return;
+	}
+
 	if (Towns.Num() == 0)
 	{
 		InitializeTowns();

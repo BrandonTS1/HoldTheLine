@@ -14,6 +14,7 @@ class UProgressBar;
 class UWrapBox;
 class USlider;
 class UVerticalBox;
+class UMultiLineEditableTextBox;
 class AHoldTheLinePlayerController;
 
 UCLASS()
@@ -49,6 +50,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> JoinCodeText;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> TreatyText;
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> SelectionTitle;
@@ -88,6 +92,15 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> PauseSettingsBox;
+
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> PauseFeedbackBox;
+
+	UPROPERTY()
+	TObjectPtr<UMultiLineEditableTextBox> FeedbackBox;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> FeedbackStatusText;
 
 	UPROPERTY()
 	TObjectPtr<USlider> MasterVolumeSlider;
@@ -158,6 +171,12 @@ protected:
 	UFUNCTION()
 	void OnPauseSettingsBack();
 	UFUNCTION()
+	void OnPauseFeedback();
+	UFUNCTION()
+	void OnPauseFeedbackBack();
+	UFUNCTION()
+	void OnPauseFeedbackSend();
+	UFUNCTION()
 	void OnMasterVolumeChanged(float Value);
 	UFUNCTION()
 	void OnEffectsVolumeChanged(float Value);
@@ -209,13 +228,17 @@ protected:
 	void RequestTrain(EUnitType UnitType);
 	FString FormatCost(const FResourceWallet& Cost) const;
 	void ShowPauseSettings(bool bShow);
+	void ShowPauseFeedback(bool bShow);
+	void ShowPauseMain();
 	void RefreshPauseSettings();
+	bool SaveTesterFeedback(const FString& FeedbackText, FString& OutPath) const;
 	void PlayUIClick();
 	USlider* MakeVolumeSlider(const FString& Name, UVerticalBox* Parent, TObjectPtr<UTextBlock>& OutValue);
 
 	FString LastCommandSignature;
 	FString LastPadSignature;
 	bool bPauseSettingsOpen = false;
+	bool bPauseFeedbackOpen = false;
 	bool bPlayedResultSound = false;
 	bool bPauseWasVisible = false;
 };

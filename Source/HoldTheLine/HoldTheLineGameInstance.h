@@ -23,6 +23,7 @@ public:
 
 	EMatchMode GetMatchMode() const { return MatchMode; }
 	EAIDifficulty GetDifficulty() const { return Difficulty; }
+	float GetTreatyTimeSeconds() const { return TreatyTimeSeconds; }
 	FString GetSelectedMap() const { return SelectedMap; }
 	FString GetJoinCode() const { return JoinCode; }
 	FString GetRelayStatus() const { return RelayStatus; }
@@ -33,6 +34,7 @@ public:
 
 	void SetMatchMode(EMatchMode InMode) { MatchMode = InMode; }
 	void SetDifficulty(EAIDifficulty InDifficulty) { Difficulty = InDifficulty; }
+	void SetTreatyTimeSeconds(float Seconds);
 	void SetSelectedMap(const FString& InMap) { SelectedMap = InMap; }
 	void SetJoinCode(const FString& InCode) { JoinCode = InCode; }
 	void SetHosting(bool bInHosting) { bHosting = bInHosting; }
@@ -89,6 +91,7 @@ private:
 
 	EMatchMode MatchMode = EMatchMode::Skirmish;
 	EAIDifficulty Difficulty = EAIDifficulty::Medium;
+	float TreatyTimeSeconds = 0.f;
 	FString SelectedMap = TEXT("/Game/Maps/Skirmish_LexingtonRoad");
 	FString JoinCode;
 	FString RelayStatus;

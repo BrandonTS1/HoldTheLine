@@ -25,6 +25,7 @@ public:
 
 	EMatchMode GetMatchMode() const { return MatchMode; }
 	EAIDifficulty GetDifficulty() const { return Difficulty; }
+	float GetTreatyTimeSeconds() const { return TreatyTimeSeconds; }
 
 	static void EnsureWorldBasics(UWorld* World);
 	static void EnsureEditorPreview(UWorld* World);
@@ -34,6 +35,7 @@ protected:
 	void SpawnSkirmish();
 	EMatchMode MatchMode = EMatchMode::Skirmish;
 	EAIDifficulty Difficulty = EAIDifficulty::Medium;
+	float TreatyTimeSeconds = 0.f;
 	int32 NextPlayerIndex = 0;
 	ABuildingActor* SpawnBuilding(EFaction Faction, EBuildingType Type, const FVector& Location, bool bComplete);
 	AUnitCharacter* SpawnUnit(EFaction Faction, EUnitType Type, const FVector& Location);

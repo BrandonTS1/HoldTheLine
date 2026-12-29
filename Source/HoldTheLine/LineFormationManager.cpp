@@ -1191,6 +1191,14 @@ void ALineFormationManager::IssueFormationOrders(FLineFormation& Formation)
 
 void ALineFormationManager::TryVolley(FLineFormation& Formation, float DeltaSeconds)
 {
+	if (const AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr)
+	{
+		if (GS->IsTreatyActive())
+		{
+			return;
+		}
+	}
+
 	AActor* Target = ResolveTarget(Formation);
 	if (!Target)
 	{

@@ -59,6 +59,12 @@ protected:
 	TObjectPtr<UTextBlock> HostCodeText;
 
 	UPROPERTY()
+	TObjectPtr<USlider> TreatyTimeSlider;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> TreatyTimeValue;
+
+	UPROPERTY()
 	TObjectPtr<UTextBlock> MultiplayerStatusText;
 
 	UPROPERTY()
@@ -109,6 +115,7 @@ protected:
 	UButton* MakeIconButton(const FString& Label, UTexture2D* Icon, float IconSize);
 	UTextBlock* MakeLabel(const FString& Text, int32 Size, const FLinearColor& Color, bool bBold);
 	void RefreshSkirmishLabels();
+	void RefreshTreatyLabel();
 	void RefreshBindLabels();
 	void BeginBind(EBindAction Action);
 	void ApplyBind(const FKey& Key);
@@ -145,6 +152,8 @@ protected:
 	void OnEffectsVolumeChanged(float Value);
 	UFUNCTION()
 	void OnUIVolumeChanged(float Value);
+	UFUNCTION()
+	void OnTreatyTimeChanged(float Value);
 	UFUNCTION()
 	void OnUpdate();
 

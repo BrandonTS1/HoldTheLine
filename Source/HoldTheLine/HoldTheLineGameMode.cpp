@@ -47,6 +47,7 @@ void AHoldTheLineGameMode::InitGame(const FString& MapName, const FString& Optio
 	{
 		MatchMode = Session->GetMatchMode();
 		Difficulty = Session->GetDifficulty();
+		TreatyTimeSeconds = Session->GetTreatyTimeSeconds();
 	}
 
 	const FString ModeStr = UGameplayStatics::ParseOption(Options, TEXT("Mode"));
@@ -63,6 +64,16 @@ void AHoldTheLineGameMode::InitGame(const FString& MapName, const FString& Optio
 	if (!DiffStr.IsEmpty())
 	{
 		Difficulty = static_cast<EAIDifficulty>(FMath::Clamp(FCString::Atoi(*DiffStr), 0, 2));
+	}
+
+	const FString TreatyStr = UGameplayStatics::ParseOption(Options, TEXT("Treaty"));
+	if (!TreatyStr.IsEmpty())
+	{
+		TreatyTimeSeconds = FMath::Clamp(FCString::Atof(*TreatyStr), 0.f, 600.f);
+	}
+	if (MatchMode != EMatchMode::Multiplayer)
+	{
+		TreatyTimeSeconds = 0.f;
 	}
 }
 
@@ -118,6 +129,10 @@ void AHoldTheLineGameMode::StartPlay()
 	{
 		GS->MatchMode = MatchMode;
 		GS->Difficulty = Difficulty;
+		if (MatchMode == EMatchMode::Multiplayer)
+		{
+			GS->StartTreaty(TreatyTimeSeconds);
+		}
 	}
 	Super::StartPlay();
 }

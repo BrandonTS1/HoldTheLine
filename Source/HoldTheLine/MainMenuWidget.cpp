@@ -68,8 +68,13 @@ void UMainMenuWidget::NativeOnInitialized()
 	if (UHoldTheLineGameInstance* Session = GetSession())
 	{
 		SelectedDifficulty = Session->GetDifficulty();
+		if (TreatyTimeSlider)
+		{
+			TreatyTimeSlider->SetValue(Session->GetTreatyTimeSeconds() / 600.f);
+		}
 	}
 	RefreshSkirmishLabels();
+	RefreshTreatyLabel();
 	RefreshBindLabels();
 	ShowPage(HomePage);
 }
@@ -290,6 +295,37 @@ void UMainMenuWidget::BuildLayout()
 	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("MULTIPLAYER"), 22, Brass, true));
 	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("Internet 1v1. Host a match, then share the room code."), 13, Mute, false));
 	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("Works across different networks. Same-WiFi LAN join is still available."), 12, Mute, false));
+	MultiplayerPage->AddChildToVerticalBox(MakeLabel(TEXT("Optional treaty: no attacking or town capturing until it ends."), 12, Mute, false));
+	{
+		UHorizontalBox* TreatyRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TreatyRow"));
+		UTextBlock* TreatyLabel = MakeLabel(TEXT("Treaty time"), 13, Cream, true);
+		UHorizontalBoxSlot* TreatyLabelSlot = TreatyRow->AddChildToHorizontalBox(TreatyLabel);
+		TreatyLabelSlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+		TreatyLabelSlot->SetVerticalAlignment(VAlign_Center);
+
+		TreatyTimeSlider = WidgetTree->ConstructWidget<USlider>(USlider::StaticClass(), TEXT("TreatyTimeSlider"));
+		TreatyTimeSlider->SetMinValue(0.f);
+		TreatyTimeSlider->SetMaxValue(1.f);
+		TreatyTimeSlider->SetValue(0.f);
+		TreatyTimeSlider->SetSliderBarColor(FLinearColor(0.22f, 0.24f, 0.28f, 1.f));
+		TreatyTimeSlider->SetSliderHandleColor(FLinearColor(0.74f, 0.60f, 0.30f, 1.f));
+		TreatyTimeSlider->OnValueChanged.AddDynamic(this, &UMainMenuWidget::OnTreatyTimeChanged);
+		USizeBox* TreatySliderSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		TreatySliderSize->SetWidthOverride(220.f);
+		TreatySliderSize->SetHeightOverride(22.f);
+		TreatySliderSize->AddChild(TreatyTimeSlider);
+		UHorizontalBoxSlot* TreatySliderSlot = TreatyRow->AddChildToHorizontalBox(TreatySliderSize);
+		TreatySliderSlot->SetVerticalAlignment(VAlign_Center);
+
+		TreatyTimeValue = MakeLabel(TEXT("Off"), 12, Brass, false);
+		UHorizontalBoxSlot* TreatyValueSlot = TreatyRow->AddChildToHorizontalBox(TreatyTimeValue);
+		TreatyValueSlot->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
+		TreatyValueSlot->SetVerticalAlignment(VAlign_Center);
+
+		UVerticalBoxSlot* TreatyRowSlot = MultiplayerPage->AddChildToVerticalBox(TreatyRow);
+		TreatyRowSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 8.f));
+		TreatyRowSlot->SetHorizontalAlignment(HAlign_Center);
+	}
 	MakeMenuButton(TEXT("Host Game"), MultiplayerPage)->OnClicked.AddDynamic(this, &UMainMenuWidget::OnHost);
 	MakeMenuButton(TEXT("Host Same WiFi"), MultiplayerPage)->OnClicked.AddDynamic(this, &UMainMenuWidget::OnHostLan);
 	HostCodeText = MakeLabel(TEXT("Room code appears after hosting."), 14, Cream, false);
@@ -487,7 +523,19 @@ void UMainMenuWidget::RefreshVolumeLabels()
 
 void UMainMenuWidget::OnCampaign() { UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick); }
 void UMainMenuWidget::OnSkirmish() { UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick); ShowPage(SkirmishPage); }
-void UMainMenuWidget::OnMultiplayer() { UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick); ShowPage(MultiplayerPage); }
+void UMainMenuWidget::OnMultiplayer()
+{
+	UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick);
+	if (UHoldTheLineGameInstance* Session = GetSession())
+	{
+		if (TreatyTimeSlider)
+		{
+			TreatyTimeSlider->SetValue(Session->GetTreatyTimeSeconds() / 600.f);
+		}
+	}
+	RefreshTreatyLabel();
+	ShowPage(MultiplayerPage);
+}
 void UMainMenuWidget::OnSettings() { UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick); RefreshBindLabels(); RefreshVolumeLabels(); ShowPage(SettingsPage); }
 void UMainMenuWidget::OnBack() { UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick); ShowPage(HomePage); }
 
@@ -603,11 +651,45 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 }
 
+void UMainMenuWidget::RefreshTreatyLabel()
+{
+	const UHoldTheLineGameInstance* Session = GetSession();
+	const float Seconds = Session ? Session->GetTreatyTimeSeconds() : 0.f;
+	FString Label = TEXT("Off");
+	if (Seconds > 0.f)
+	{
+		const int32 Total = FMath::RoundToInt(Seconds);
+		Label = FString::Printf(TEXT("%d:%02d"), Total / 60, Total % 60);
+	}
+	if (TreatyTimeValue)
+	{
+		TreatyTimeValue->SetText(FText::FromString(Label));
+	}
+}
+
+void UMainMenuWidget::OnTreatyTimeChanged(float Value)
+{
+	const float Snapped = FMath::RoundToFloat(FMath::Clamp(Value, 0.f, 1.f) * 20.f) / 20.f;
+	if (TreatyTimeSlider && !FMath::IsNearlyEqual(TreatyTimeSlider->GetValue(), Snapped))
+	{
+		TreatyTimeSlider->SetValue(Snapped);
+	}
+	if (UHoldTheLineGameInstance* Session = GetSession())
+	{
+		Session->SetTreatyTimeSeconds(Snapped * 600.f);
+	}
+	RefreshTreatyLabel();
+}
+
 void UMainMenuWidget::OnHost()
 {
 	UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick);
 	if (UHoldTheLineGameInstance* Session = GetSession())
 	{
+		if (TreatyTimeSlider)
+		{
+			OnTreatyTimeChanged(TreatyTimeSlider->GetValue());
+		}
 		Session->HostMultiplayer();
 	}
 }
@@ -617,6 +699,10 @@ void UMainMenuWidget::OnHostLan()
 	UHoldTheLineAudio::PlayCue2D(this, EHoldTheLineSound::UIClick);
 	if (UHoldTheLineGameInstance* Session = GetSession())
 	{
+		if (TreatyTimeSlider)
+		{
+			OnTreatyTimeChanged(TreatyTimeSlider->GetValue());
+		}
 		Session->HostLanMultiplayer();
 	}
 }

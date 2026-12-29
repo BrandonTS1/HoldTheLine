@@ -744,6 +744,14 @@ void AHoldTheLinePlayerController::BeginAttackMove()
 	{
 		return;
 	}
+	if (const AHoldTheLineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr)
+	{
+		if (GS->IsTreatyActive())
+		{
+			StatusMessage = TEXT("Treaty time: attacking is not allowed yet.");
+			return;
+		}
+	}
 	bAttackMovePending = true;
 	bPatrolPending = false;
 	bDemolishMode = false;
@@ -1333,7 +1341,29 @@ void AHoldTheLinePlayerController::IssueContextCommand(const FHitResult& Hit, bo
 	}
 	if (!HasAuthority())
 	{
-		ServerIssueContext(SelectedUnits, Hit.GetActor(), Hit.Location, bQueue, bAttackMovePending || FHoldTheLineBindings::IsAttackMoveModDown(this));
+		const AHoldTheLineGameState* TreatyState = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr;
+		const bool bTreaty = TreatyState && TreatyState->IsTreatyActive();
+		const bool bAttackMove = !bTreaty && (bAttackMovePending || FHoldTheLineBindings::IsAttackMoveModDown(this));
+		ServerIssueContext(SelectedUnits, Hit.GetActor(), Hit.Location, bQueue, bAttackMove);
+		if (bTreaty)
+		{
+			if (const AUnitCharacter* TargetUnit = Cast<AUnitCharacter>(Hit.GetActor()))
+			{
+				if (TargetUnit->GetFaction() != GetLocalFaction())
+				{
+					StatusMessage = TEXT("Treaty time: attacking is not allowed yet.");
+					return;
+				}
+			}
+			else if (const ABuildingActor* TargetBuilding = Cast<ABuildingActor>(Hit.GetActor()))
+			{
+				if (TargetBuilding->GetFaction() != GetLocalFaction() && !TargetBuilding->IsGhost())
+				{
+					StatusMessage = TEXT("Treaty time: attacking is not allowed yet.");
+					return;
+				}
+			}
+		}
 		StatusMessage = TEXT("Order issued.");
 		return;
 	}
@@ -1366,6 +1396,15 @@ void AHoldTheLinePlayerController::IssueContextCommand(const FHitResult& Hit, bo
 			}
 			if (TargetUnit->GetFaction() != Unit->GetFaction())
 			{
+				if (const AHoldTheLineGameState* TreatyState = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr)
+				{
+					if (TreatyState->IsTreatyActive())
+					{
+						Unit->IssueMove(Hit.Location, false, bQueue);
+						StatusMessage = TEXT("Treaty time: attacking is not allowed yet.");
+						continue;
+					}
+				}
 				if (Formations && Formations->ShouldUseLineFormation(Unit))
 				{
 					LineUnits.AddUnique(Unit);
@@ -1385,6 +1424,15 @@ void AHoldTheLinePlayerController::IssueContextCommand(const FHitResult& Hit, bo
 		{
 			if (TargetBuilding->GetFaction() != Unit->GetFaction() && !TargetBuilding->IsGhost())
 			{
+				if (const AHoldTheLineGameState* TreatyState = GetWorld() ? GetWorld()->GetGameState<AHoldTheLineGameState>() : nullptr)
+				{
+					if (TreatyState->IsTreatyActive())
+					{
+						Unit->IssueMove(Hit.Location, false, bQueue);
+						StatusMessage = TEXT("Treaty time: attacking is not allowed yet.");
+						continue;
+					}
+				}
 				if (Formations && Formations->ShouldUseLineFormation(Unit))
 				{
 					LineUnits.AddUnique(Unit);
