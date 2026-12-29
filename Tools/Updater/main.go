@@ -68,7 +68,16 @@ func main() {
 	}
 
 	if strings.TrimSpace(*version) != "" {
-		_ = os.WriteFile(filepath.Join(*dest, "version.txt"), []byte(strings.TrimSpace(*version)+"\n"), 0644)
+		if err := os.WriteFile(filepath.Join(*dest, "version.txt"), []byte(strings.TrimSpace(*version)+"\n"), 0644); err != nil {
+			writeStatus(*statusPath, "Failed: could not replace the old files.")
+			relaunch(*dest, *launch)
+			os.Exit(1)
+		}
+	}
+	if err := verifyInstall(*dest, *version); err != nil {
+		writeStatus(*statusPath, "Failed: "+err.Error())
+		relaunch(*dest, *launch)
+		os.Exit(1)
 	}
 
 	writeStatus(*statusPath, "Restart needed")
@@ -243,16 +252,64 @@ func copyTree(source, dest string) error {
 		}
 		target := filepath.Join(dest, rel)
 		if info.IsDir() {
-			return os.MkdirAll(target, 0755)
+			return ensureDir(target)
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		if err := ensureDir(filepath.Dir(target)); err != nil {
 			return err
+		}
+		if samePath(target, currentExecutable()) {
+			return nil
 		}
 		if err := replaceFile(path, target); err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
 		return nil
 	})
+}
+
+func currentExecutable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe
+}
+
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+func ensureDir(path string) error {
+	info, err := os.Stat(path)
+	if err == nil && !info.IsDir() {
+		_ = os.Chmod(path, 0666)
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	return os.MkdirAll(path, 0755)
+}
+
+func verifyInstall(dest, version string) error {
+	if !fileExists(filepath.Join(dest, "HoldTheLine.exe")) {
+		return fmt.Errorf("HoldTheLine.exe is missing after the update.")
+	}
+	body, err := os.ReadFile(filepath.Join(dest, "version.txt"))
+	if err != nil {
+		return fmt.Errorf("version.txt is missing after the update.")
+	}
+	got := strings.TrimSpace(string(body))
+	want := strings.TrimSpace(version)
+	if want != "" && got != want {
+		return fmt.Errorf("version.txt is %s after the update.", got)
+	}
+	if got == "" {
+		return fmt.Errorf("version.txt is empty after the update.")
+	}
+	return nil
 }
 
 func shouldSkip(rel string) bool {
@@ -276,6 +333,12 @@ func replaceFile(source, dest string) error {
 		return err
 	}
 	defer in.Close()
+
+	if info, err := os.Stat(dest); err == nil && info.IsDir() {
+		if err := os.RemoveAll(dest); err != nil {
+			return err
+		}
+	}
 
 	tmp := dest + ".updating"
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
