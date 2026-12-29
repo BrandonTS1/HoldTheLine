@@ -50,6 +50,7 @@ func main() {
 		waitForPid(*pid)
 	}
 	time.Sleep(800 * time.Millisecond)
+	stopInstallProcesses(*dest)
 
 	extractDir := filepath.Join(workDir, "extract")
 	if err := unzip(zipPath, extractDir); err != nil {
@@ -59,6 +60,7 @@ func main() {
 	}
 
 	sourceRoot := findPayloadRoot(extractDir)
+	stopInstallProcesses(*dest)
 	if err := copyTree(sourceRoot, *dest); err != nil {
 		writeStatus(*statusPath, "Failed: could not replace the old files.")
 		relaunch(*dest, *launch)
@@ -246,7 +248,10 @@ func copyTree(source, dest string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 			return err
 		}
-		return replaceFile(path, target)
+		if err := replaceFile(path, target); err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		return nil
 	})
 }
 
@@ -288,12 +293,13 @@ func replaceFile(source, dest string) error {
 	}
 
 	var lastErr error
-	for i := 0; i < 20; i++ {
+	for i := 0; i < 40; i++ {
 		if err := os.Rename(tmp, dest); err == nil {
 			return nil
 		} else {
 			lastErr = err
 		}
+		_ = os.Chmod(dest, 0666)
 		_ = os.Remove(dest)
 		if err := os.Rename(tmp, dest); err == nil {
 			return nil
@@ -304,6 +310,143 @@ func replaceFile(source, dest string) error {
 	}
 	_ = os.Remove(tmp)
 	return lastErr
+}
+
+func stopInstallProcesses(dest string) {
+	destClean := strings.ToLower(filepath.Clean(dest))
+	if destClean == "" {
+		return
+	}
+	prefix := destClean
+	if !strings.HasSuffix(prefix, string(os.PathSeparator)) {
+		prefix += string(os.PathSeparator)
+	}
+
+	self := uint32(os.Getpid())
+	kernel32 := syscall.NewLazyDLL("kernel32.dll")
+	createSnapshot := kernel32.NewProc("CreateToolhelp32Snapshot")
+	process32First := kernel32.NewProc("Process32FirstW")
+	process32Next := kernel32.NewProc("Process32NextW")
+	openProcess := kernel32.NewProc("OpenProcess")
+	queryFullProcessImageName := kernel32.NewProc("QueryFullProcessImageNameW")
+	terminateProcess := kernel32.NewProc("TerminateProcess")
+	closeHandle := kernel32.NewProc("CloseHandle")
+
+	const (
+		th32csSnapProcess              = 0x00000002
+		processTerminate               = 0x0001
+		processQueryLimitedInformation = 0x1000
+	)
+
+	type processEntry32 struct {
+		Size            uint32
+		CntUsage        uint32
+		ProcessID       uint32
+		DefaultHeapID   uintptr
+		ModuleID        uint32
+		CntThreads      uint32
+		ParentProcessID uint32
+		PriClassBase    int32
+		Flags           uint32
+		ExeFile         [260]uint16
+	}
+
+	snapshot, _, _ := createSnapshot.Call(th32csSnapProcess, 0)
+	if snapshot == 0 || snapshot == uintptr(syscall.InvalidHandle) {
+		return
+	}
+	defer closeHandle.Call(snapshot)
+
+	var entry processEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	ret, _, _ := process32First.Call(snapshot, uintptr(unsafe.Pointer(&entry)))
+	for ret != 0 {
+		pid := entry.ProcessID
+		if pid != 0 && pid != self {
+			handle, _, _ := openProcess.Call(processQueryLimitedInformation|processTerminate, 0, uintptr(pid))
+			if handle != 0 {
+				buf := make([]uint16, 32768)
+				size := uint32(len(buf))
+				ok, _, _ := queryFullProcessImageName.Call(handle, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+				if ok != 0 {
+					image := strings.ToLower(syscall.UTF16ToString(buf[:size]))
+					if image == destClean || strings.HasPrefix(image, prefix) {
+						_, _, _ = terminateProcess.Call(handle, 1)
+					}
+				}
+				closeHandle.Call(handle)
+			}
+		}
+		entry.Size = uint32(unsafe.Sizeof(entry))
+		ret, _, _ = process32Next.Call(snapshot, uintptr(unsafe.Pointer(&entry)))
+	}
+
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		if !installProcessRunning(destClean, prefix, self) {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func installProcessRunning(destClean, prefix string, self uint32) bool {
+	kernel32 := syscall.NewLazyDLL("kernel32.dll")
+	createSnapshot := kernel32.NewProc("CreateToolhelp32Snapshot")
+	process32First := kernel32.NewProc("Process32FirstW")
+	process32Next := kernel32.NewProc("Process32NextW")
+	openProcess := kernel32.NewProc("OpenProcess")
+	queryFullProcessImageName := kernel32.NewProc("QueryFullProcessImageNameW")
+	closeHandle := kernel32.NewProc("CloseHandle")
+
+	const (
+		th32csSnapProcess              = 0x00000002
+		processQueryLimitedInformation = 0x1000
+	)
+
+	type processEntry32 struct {
+		Size            uint32
+		CntUsage        uint32
+		ProcessID       uint32
+		DefaultHeapID   uintptr
+		ModuleID        uint32
+		CntThreads      uint32
+		ParentProcessID uint32
+		PriClassBase    int32
+		Flags           uint32
+		ExeFile         [260]uint16
+	}
+
+	snapshot, _, _ := createSnapshot.Call(th32csSnapProcess, 0)
+	if snapshot == 0 || snapshot == uintptr(syscall.InvalidHandle) {
+		return false
+	}
+	defer closeHandle.Call(snapshot)
+
+	var entry processEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	ret, _, _ := process32First.Call(snapshot, uintptr(unsafe.Pointer(&entry)))
+	for ret != 0 {
+		pid := entry.ProcessID
+		if pid != 0 && pid != self {
+			handle, _, _ := openProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+			if handle != 0 {
+				buf := make([]uint16, 32768)
+				size := uint32(len(buf))
+				ok, _, _ := queryFullProcessImageName.Call(handle, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+				closeHandle.Call(handle)
+				if ok != 0 {
+					image := strings.ToLower(syscall.UTF16ToString(buf[:size]))
+					if image == destClean || strings.HasPrefix(image, prefix) {
+						return true
+					}
+				}
+			}
+		}
+		entry.Size = uint32(unsafe.Sizeof(entry))
+		ret, _, _ = process32Next.Call(snapshot, uintptr(unsafe.Pointer(&entry)))
+	}
+	return false
 }
 
 func relaunch(dest, launch string) {

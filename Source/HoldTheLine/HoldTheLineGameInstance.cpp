@@ -377,6 +377,7 @@ void UHoldTheLineGameInstance::ReturnToMenu()
 
 void UHoldTheLineGameInstance::QuitGame()
 {
+	StopRelay();
 	UKismetSystemLibrary::QuitGame(this, GetFirstLocalPlayerController(), EQuitPreference::Quit, false);
 }
 
