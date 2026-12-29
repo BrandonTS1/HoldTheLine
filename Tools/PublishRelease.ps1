@@ -42,7 +42,33 @@ if (-not $SkipPackage) {
 $ZipPath = Join-Path $Root "Packaged\HoldTheLine-Windows.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Write-Host "Zipping $PackageDir ..."
-Compress-Archive -Path (Join-Path $PackageDir "*") -DestinationPath $ZipPath -CompressionLevel Optimal
+# Compress-Archive and ZipFile.CreateFromDirectory write Windows '\' entries.
+# The 0.1.0 updater treats those directory names as files and fails to unpack.
+$Tar = Get-Command tar -ErrorAction SilentlyContinue
+if (-not $Tar) {
+	throw "tar.exe is required to build a release zip with forward-slash paths."
+}
+Push-Location $PackageDir
+try {
+	& tar -a -cf $ZipPath *
+	if ($LASTEXITCODE -ne 0) { throw "tar failed to create $ZipPath" }
+} finally {
+	Pop-Location
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$ZipCheck = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+try {
+	$BadEntries = @($ZipCheck.Entries | Where-Object { $_.FullName -like "*\*" })
+	if ($BadEntries.Count -gt 0) {
+		throw "Release zip still contains Windows path separators. Testers on 0.1.0 cannot unpack that archive."
+	}
+	$VersionEntry = $ZipCheck.Entries | Where-Object { $_.FullName -eq "version.txt" }
+	if (-not $VersionEntry) {
+		throw "Release zip is missing version.txt at the archive root."
+	}
+} finally {
+	$ZipCheck.Dispose()
+}
 
 $OwnerRepo = gh repo view --json nameWithOwner --jq .nameWithOwner
 if (-not $OwnerRepo) {

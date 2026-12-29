@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -155,15 +156,16 @@ func unzip(zipPath, dest string) error {
 	defer reader.Close()
 
 	for _, file := range reader.File {
-		name := filepath.Clean(file.Name)
-		if name == "." || strings.HasPrefix(name, "..") {
+		name, isDir, ok := zipEntryName(file)
+		if !ok {
 			continue
 		}
-		target := filepath.Join(dest, name)
-		if !strings.HasPrefix(target, filepath.Clean(dest)+string(os.PathSeparator)) && target != filepath.Clean(dest) {
+		target := filepath.Join(dest, filepath.FromSlash(name))
+		cleanDest := filepath.Clean(dest)
+		if target != cleanDest && !strings.HasPrefix(target, cleanDest+string(os.PathSeparator)) {
 			continue
 		}
-		if file.FileInfo().IsDir() {
+		if isDir {
 			if err := os.MkdirAll(target, 0755); err != nil {
 				return err
 			}
@@ -177,6 +179,17 @@ func unzip(zipPath, dest string) error {
 		}
 	}
 	return nil
+}
+
+func zipEntryName(file *zip.File) (string, bool, bool) {
+	raw := strings.ReplaceAll(file.Name, "\\", "/")
+	isDir := file.FileInfo().IsDir() || strings.HasSuffix(raw, "/")
+	raw = strings.TrimSuffix(raw, "/")
+	name := path.Clean(raw)
+	if name == "." || name == ".." || strings.HasPrefix(name, "../") {
+		return "", false, false
+	}
+	return name, isDir, true
 }
 
 func writeZipFile(file *zip.File, target string) error {
